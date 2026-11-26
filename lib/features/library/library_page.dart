@@ -167,8 +167,9 @@ class _LibraryPageState extends State<LibraryPage> {
   }
 
   Future<void> _pickFolder() async {
-    final path = await FilePicker.getDirectoryPath();
-    if (path == null || !mounted) return;
+    final dir = await FilePicker.pickDirectory();
+    if (dir == null || !mounted) return;
+    final path = dir.toFilePath();
 
     // Create a macOS security-scoped bookmark so the folder remains
     // accessible after app restarts.
@@ -379,8 +380,9 @@ class _LibraryPageState extends State<LibraryPage> {
 
   /// 重新授权音乐文件夹：重新选择文件夹并刷新 bookmark，随后重扫恢复数据。
   Future<void> _reauthorizeFolder() async {
-    final path = await FilePicker.getDirectoryPath();
-    if (path == null || !mounted) return;
+    final dir = await FilePicker.pickDirectory();
+    if (dir == null || !mounted) return;
+    final path = dir.toFilePath();
 
     final bookmark = await ServiceLocator.sandbox.createBookmark(path);
     await ServiceLocator.settings.updateMusicFolderBookmark(path, bookmark);
