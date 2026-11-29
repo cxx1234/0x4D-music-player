@@ -44,6 +44,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the header box and let it overlap the info row. The header also takes its
   expanded height as `max(tier height, measured content height)`, so an unusual
   text scale can still grow it instead of clipping.
+- Long artist names shrink instead of being cut at the ellipsis. The hero name
+  walks a `45 -> 36 -> 32 -> 28 -> 24 -> 20` ladder with one `TextPainter`
+  layout per step and keeps the first size whose two lines fit both the column
+  width and the band height; only a name that still does not fit at 20px falls
+  back to `maxLines: 2` with an ellipsis. Same rule as the detail header titles,
+  so both pages behave alike.
 
 ## [0.5.2] - 2026-11-29
 

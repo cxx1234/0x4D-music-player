@@ -24,6 +24,48 @@ const double kArtistHeroNameBottom = 24;
 /// 顶栏遮住 hero 顶部 16px 的轻 scrim：macOS 红绿灯压在深色封面上会看不见。
 const double kArtistHeroTopScrim = 16;
 
+/// 名字字号的降档阶梯：从布局给的档位字号开始往下试，第一个「两行放得下」的胜出。
+const List<double> kArtistHeroNameSizeSteps = <double>[45, 36, 32, 28, 24, 20];
+
+/// 名字左区留给文字的最大高度（留出底边内边距）。
+double artistHeroNameMaxHeight(ArtistHeroLayout layout) =>
+    layout.bandHeight - kArtistHeroNameBottom;
+
+/// 名字字号：一行放不下会自然折成两行，两行还超出可用宽/高时降一档再试。
+///
+/// 长名字不再只是被省略号截断 —— 先缩字号把名字尽量展示完整，阶梯到底
+/// （20px）仍放不下才回到 `maxLines: 2` + 省略号。
+double resolveArtistHeroNameSize({
+  required String name,
+  required TextStyle? base,
+  required double maxWidth,
+  required double maxHeight,
+  required double startSize,
+  required TextScaler textScaler,
+  required TextDirection textDirection,
+}) {
+  final steps = [
+    if (startSize < kArtistHeroNameSizeSteps.first) startSize,
+    for (final size in kArtistHeroNameSizeSteps)
+      if (size <= startSize) size,
+  ];
+  for (final size in steps) {
+    final painter = TextPainter(
+      text: TextSpan(
+        text: name,
+        style: base?.copyWith(fontSize: size),
+      ),
+      maxLines: 2,
+      textDirection: textDirection,
+      textScaler: textScaler,
+    )..layout(maxWidth: maxWidth);
+    final fits = !painter.didExceedMaxLines && painter.height <= maxHeight;
+    painter.dispose();
+    if (fits) return size;
+  }
+  return steps.isEmpty ? startSize : steps.last;
+}
+
 @immutable
 class ArtistHeroLayout {
   const ArtistHeroLayout({
@@ -202,7 +244,7 @@ class ArtistHero extends StatelessWidget {
                 height: 1,
                 child: ColoredBox(color: theme.colorScheme.outlineVariant),
               ),
-              _buildName(theme, width),
+              _buildName(context, theme, width),
             ],
           );
         },
@@ -305,18 +347,29 @@ class ArtistHero extends StatelessWidget {
     );
   }
 
-  Widget _buildName(ThemeData theme, double width) {
-    final style = (theme.textTheme.displayMedium ?? const TextStyle()).copyWith(
-      fontSize: layout.nameFontSize,
+  Widget _buildName(BuildContext context, ThemeData theme, double width) {
+    final maxWidth = layout.nameMaxWidth(width);
+    final base = (theme.textTheme.displayMedium ?? const TextStyle()).copyWith(
       fontWeight: FontWeight.w100,
       letterSpacing: -1,
       color: tint.foreground,
+    );
+    final style = base.copyWith(
+      fontSize: resolveArtistHeroNameSize(
+        name: artistName,
+        base: base,
+        maxWidth: maxWidth,
+        maxHeight: artistHeroNameMaxHeight(layout),
+        startSize: layout.nameFontSize,
+        textScaler: MediaQuery.textScalerOf(context),
+        textDirection: Directionality.of(context),
+      ),
     );
     return Positioned(
       left: kArtistHeroNameLeft,
       top: layout.topInset,
       bottom: 0,
-      width: layout.nameMaxWidth(width),
+      width: maxWidth,
       child: Align(
         alignment: Alignment.bottomLeft,
         child: Padding(

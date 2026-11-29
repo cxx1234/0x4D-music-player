@@ -44,6 +44,65 @@ void main() {
     });
   });
 
+  group('名字字号降档', () {
+    final base = ThemeData.light().textTheme.displayMedium!.copyWith(
+      fontWeight: FontWeight.w100,
+    );
+
+    double resolve(
+      String name, {
+      double maxWidth = 700,
+      double maxHeight = 236,
+      double start = 45,
+    }) => resolveArtistHeroNameSize(
+      name: name,
+      base: base,
+      maxWidth: maxWidth,
+      maxHeight: maxHeight,
+      startSize: start,
+      textScaler: TextScaler.noScaling,
+      textDirection: TextDirection.ltr,
+    );
+
+    test('短名字保持档位字号', () {
+      expect(resolve('Aimer'), 45);
+    });
+
+    // 测试字体每个字形都是 1em 宽，所以用字符数控制需要几行：
+    // 35 字符在 45px 下两行放不下（35 × 45 > 2 × 700），降到 36px 正好放得下。
+    const wrappedName = 'Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+
+    test('长名字降一档，且降档后两行确实放得下', () {
+      expect(wrappedName.length, 35);
+      final size = resolve(wrappedName);
+      expect(size, lessThan(45));
+
+      final painter = TextPainter(
+        text: TextSpan(
+          text: wrappedName,
+          style: base.copyWith(fontSize: size),
+        ),
+        maxLines: 2,
+        textDirection: TextDirection.ltr,
+      )..layout(maxWidth: 700);
+      expect(painter.didExceedMaxLines, isFalse);
+      painter.dispose();
+    });
+
+    test('窄窗口从 36 起步，不会反弹回 45', () {
+      expect(resolve('Aimer', start: 36), 36);
+      expect(resolve('x' * 120, start: 36), lessThanOrEqualTo(36));
+    });
+
+    test('极端长名字降到阶梯底（20）', () {
+      expect(resolve('x' * 400), 20);
+    });
+
+    test('可用高度不够时也降档，而不是顶出 band', () {
+      expect(resolve('Long Artist Name Here', maxHeight: 40), lessThan(45));
+    });
+  });
+
   group('封面几何', () {
     final layout = resolveArtistHeroLayout(
       windowHeight: 900,
@@ -271,6 +330,25 @@ void main() {
         find.ancestor(of: images.first, matching: find.byType(ClipRect)),
         findsWidgets,
       );
+    });
+
+    testWidgets('长名字自动降字号，仍贴左下、不出 band', (tester) async {
+      await pump(
+        tester,
+        ArtistHero(
+          artistName: 'Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+          layout: layout,
+          tint: tint,
+          albumArtFilePath: null,
+        ),
+      );
+
+      final text = tester.widget<Text>(find.byType(Text));
+      expect(text.style?.fontSize, isNotNull);
+      expect(text.style!.fontSize!, lessThan(45));
+      final name = tester.getRect(find.byType(Text));
+      expect(name.left, closeTo(kArtistHeroNameLeft, 0.5));
+      expect(name.top, greaterThanOrEqualTo(layout.topInset));
     });
 
     testWidgets('超长名字只占两行，不溢出', (tester) async {
