@@ -1,7 +1,9 @@
+import 'dart:math' as math;
 import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/material.dart';
 
+import 'blurred_cover_backdrop.dart';
 import 'play_all_button.dart';
 
 /// 详情块尺寸分档。
@@ -10,6 +12,22 @@ enum DetailHeaderForm { compact, regular, tall }
 /// 分档边界（窗口高度，逻辑像素）。
 const double kDetailHeaderCompactMaxHeight = 820;
 const double kDetailHeaderTallMinHeight = 1080;
+
+/// 折叠行里文本块与按钮之间的间隙；文本列右缘按它让位，超长省略。
+const double _kMetaButtonGap = 12;
+
+/// 详情块模糊底片的 scrim 强度：这里的字比 hero 小，压得重一些，
+/// 主题的 onSurface / onSurfaceVariant 才稳定够对比度。
+const double kDetailHeaderBackdropScrim = 0.70;
+
+/// 详情块的模糊底片：封面放大模糊 + 主题背景色 scrim，铺满整块头部。
+Widget _backdrop(BuildContext context, String artPath) {
+  final scheme = Theme.of(context).colorScheme;
+  return BlurredCoverBackdrop(
+    artPath: artPath,
+    scrim: scheme.surface.withValues(alpha: kDetailHeaderBackdropScrim),
+  );
+}
 
 /// 详情块布局解析结果：分档 + 封面边长 + 垂直内边距（逻辑像素）。
 @immutable
@@ -83,13 +101,55 @@ Widget _coverFrame({
 }
 
 /// 详情块标题（`headlineSmall` + bold，最多 2 行）。
+/// 标题字号：一行放得下就用 36（大而极轻的主视觉）。
+const double kDetailHeaderTitleSize = 36;
+
+/// 要换行时降到 26：两行约 64px，仍塞得进最小档（封面 170）的右列，
+/// 头部不会被长标题撑高，飞行按钮也不会被裁在盒子里。
+const double kDetailHeaderTitleWrappedSize = 26;
+
+/// 标题：单行用大字号，换行就自动降一号（同 `maxLines: 2`，超长省略）。
 Widget _titleText(ThemeData theme, String title) {
-  return Text(
-    title,
-    maxLines: 2,
-    overflow: TextOverflow.ellipsis,
-    style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold),
+  final base = theme.textTheme.displaySmall?.copyWith(
+    fontWeight: FontWeight.w100,
   );
+  return LayoutBuilder(
+    builder: (context, constraints) {
+      final size = _titleSize(
+        context: context,
+        text: title,
+        base: base,
+        maxWidth: constraints.maxWidth,
+      );
+      return Text(
+        title,
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+        style: base?.copyWith(fontSize: size),
+      );
+    },
+  );
+}
+
+/// 一行排得下就保持大字号，否则降档 —— 用一次 `TextPainter` 试排，纯函数式、可测。
+double _titleSize({
+  required BuildContext context,
+  required String text,
+  required TextStyle? base,
+  required double maxWidth,
+}) {
+  final painter = TextPainter(
+    text: TextSpan(
+      text: text,
+      style: base?.copyWith(fontSize: kDetailHeaderTitleSize),
+    ),
+    maxLines: 1,
+    textDirection: Directionality.of(context),
+    textScaler: MediaQuery.textScalerOf(context),
+  )..layout(maxWidth: maxWidth);
+  final fitsOneLine = !painter.didExceedMaxLines;
+  painter.dispose();
+  return fitsOneLine ? kDetailHeaderTitleSize : kDetailHeaderTitleWrappedSize;
 }
 
 /// 详情页头部：封面块 + 标题 + 副标题 + 信息 + 可选操作。
@@ -127,7 +187,11 @@ class DetailHeader extends StatelessWidget {
     this.year,
     this.info,
     this.action,
+    this.backdropArt,
   });
+
+  /// 封面文件路径：非空时用它铺一层模糊底片（专辑详情的「封面色调」头部）。
+  final String? backdropArt;
 
   /// 封面圆角（与封面边长一起传给 [coverBuilder]）。
   static const double kCoverRadius = 12;
@@ -163,63 +227,73 @@ class DetailHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final layout = resolveDetailHeaderLayout(MediaQuery.sizeOf(context).height);
+    final content = Padding(
+      padding: EdgeInsets.symmetric(
+        horizontal: kHorizontalPadding,
+        vertical: layout.verticalPadding,
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          if (coverBuilder != null) ...[
+            _coverFrame(
+              theme: theme,
+              size: layout.coverSize,
+              radius: kCoverRadius,
+              child: coverBuilder!(layout.coverSize, kCoverRadius),
+            ),
+            const SizedBox(width: kContentGap),
+          ],
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _titleText(theme, title),
+                if (subtitle != null || year != null) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    _subtitleLine,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+                if (info != null) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    info!,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+                if (action != null) ...[const SizedBox(height: 12), action!],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+
+    final art = backdropArt;
     return Material(
       color: theme.colorScheme.surface,
       elevation: 0,
       shape: Border(
         bottom: BorderSide(color: theme.colorScheme.outlineVariant),
       ),
-      child: Padding(
-        padding: EdgeInsets.symmetric(
-          horizontal: kHorizontalPadding,
-          vertical: layout.verticalPadding,
-        ),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            if (coverBuilder != null) ...[
-              _coverFrame(
-                theme: theme,
-                size: layout.coverSize,
-                radius: kCoverRadius,
-                child: coverBuilder!(layout.coverSize, kCoverRadius),
-              ),
-              const SizedBox(width: kContentGap),
-            ],
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _titleText(theme, title),
-                  if (subtitle != null || year != null) ...[
-                    const SizedBox(height: 4),
-                    Text(
-                      _subtitleLine,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                  if (info != null) ...[
-                    const SizedBox(height: 4),
-                    Text(
-                      info!,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                  if (action != null) ...[const SizedBox(height: 12), action!],
-                ],
-              ),
+      child: art == null
+          ? content
+          : Stack(
+              children: [
+                Positioned.fill(child: _backdrop(context, art)),
+                content,
+              ],
             ),
-          ],
-        ),
-      ),
     );
   }
 }
@@ -247,7 +321,16 @@ class CollapsibleDetailHeader extends StatefulWidget {
     this.coverBuilder,
     required this.onPlayAll,
     this.playAllEnabled = true,
+    this.backdropArt,
+    this.topInset = 0,
   });
+
+  /// 封面文件路径：非空时展开态铺一层模糊底片，折叠过程中随进度淡出。
+  final String? backdropArt;
+
+  /// 顶栏高度：页面开了 `extendBodyBehindAppBar` 时传它，头部整体下移，
+  /// 模糊底片顺带盖住顶栏那段（顶栏透明时看到的就是它）。
+  final double topInset;
 
   /// 折叠行高度；比按钮（48）高出 8，上下各留 4px，按钮不会贴着底边线。
   static const double kCollapsedHeight = 56;
@@ -257,6 +340,10 @@ class CollapsibleDetailHeader extends StatefulWidget {
 
   /// 折叠 / 展开动画时长。
   static const Duration kFoldDuration = Duration(milliseconds: 220);
+
+  /// 折叠行按钮的右缘留白；展开态用的是 [DetailHeader.kHorizontalPadding]，
+  /// 折叠行更靠外，按钮不会被挤到文本列上。
+  static const double kCollapsedRightPadding = 20;
 
   /// 下方列表使用的滚动控制器（监听它决定何时折叠）。
   final ScrollController scrollController;
@@ -306,6 +393,16 @@ class _CollapsibleDetailHeaderState extends State<CollapsibleDetailHeader>
   /// 折叠后两者都要精确落到目标位置，不能靠手写常量。
   final _metaKey = GlobalKey();
   final _buttonKey = GlobalKey();
+
+  /// 内容盒（顶栏那段之外）的 key：飞行块的坐标都相对它，测量也必须以它为基准。
+  final _boxKey = GlobalKey();
+
+  /// 展开层的 key：标题换成两行（大字号）时内容会比分档高度高，得按实测放开。
+  final _expandedKey = GlobalKey();
+
+  /// 展开层的实测高度（0 = 还没量到）。
+  double _expandedExtent = 0;
+
   Rect? _metaRect;
   Size? _buttonSize;
 
@@ -378,7 +475,9 @@ class _CollapsibleDetailHeaderState extends State<CollapsibleDetailHeader>
   /// 只有真的变化才 `setState`，避免 post-frame → rebuild 的自激循环。
   void _measure() {
     if (!mounted) return;
-    final self = context.findRenderObject();
+    // 基准是内容盒而不是整块 Material：开了 topInset 后两者差一个顶栏高度，
+    // 用 Material 当基准会把飞行文本整体画低一截（压到播放全部上）。
+    final self = _boxKey.currentContext?.findRenderObject();
     if (self is! RenderBox || !self.hasSize) return;
 
     var metaRect = _metaRect;
@@ -394,10 +493,21 @@ class _CollapsibleDetailHeaderState extends State<CollapsibleDetailHeader>
       buttonSize = buttonBox.size;
     }
 
-    if (metaRect == _metaRect && buttonSize == _buttonSize) return;
+    var expandedExtent = _expandedExtent;
+    final expandedBox = _expandedKey.currentContext?.findRenderObject();
+    if (expandedBox is RenderBox && expandedBox.hasSize) {
+      expandedExtent = expandedBox.size.height;
+    }
+
+    if (metaRect == _metaRect &&
+        buttonSize == _buttonSize &&
+        expandedExtent == _expandedExtent) {
+      return;
+    }
     setState(() {
       _metaRect = metaRect;
       _buttonSize = buttonSize;
+      _expandedExtent = expandedExtent;
     });
   }
 
@@ -409,7 +519,9 @@ class _CollapsibleDetailHeaderState extends State<CollapsibleDetailHeader>
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final layout = resolveDetailHeaderLayout(MediaQuery.sizeOf(context).height);
-    final expanded = layout.height;
+    // 分档高度是「封面 + 内边距」的期望值；标题两行（36px 大字号）时右列更高，
+    // 展开态要按实测放开，否则按钮会被裁在盒子里、飞行位置也会压到信息行。
+    final expanded = math.max(layout.height, _expandedExtent);
     final subtitleLine = _subtitleLine;
 
     WidgetsBinding.instance.addPostFrameCallback((_) => _measure());
@@ -418,59 +530,82 @@ class _CollapsibleDetailHeaderState extends State<CollapsibleDetailHeader>
       animation: _curve,
       builder: (context, _) {
         final t = _curve.value;
+        final art = widget.backdropArt;
         return Material(
           color: theme.colorScheme.surface,
           elevation: 0,
           shape: Border(
             bottom: BorderSide(color: theme.colorScheme.outlineVariant),
           ),
-          child: SizedBox(
-            height: lerpDouble(
-              expanded,
-              CollapsibleDetailHeader.kCollapsedHeight,
-              t,
-            ),
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final width = constraints.maxWidth;
-                final metaRect = _metaRect;
-                return ClipRect(
-                  child: Stack(
-                    children: [
-                      Positioned.fill(
-                        child: IgnorePointer(
-                          ignoring: t > 0.5,
-                          child: ExcludeSemantics(
-                            excluding: t > 0.5,
-                            child: OverflowBox(
-                              alignment: Alignment.topCenter,
-                              maxHeight: double.infinity,
-                              child: _buildExpandedLayer(
-                                theme,
-                                layout,
-                                subtitleLine,
-                                t,
-                                // 量到位置之前由占位那份顶上，量到后换成飞行块。
-                                showInlineMeta: metaRect == null,
+          child: Stack(
+            // 底片高度固定（顶栏 + 展开高），只栅格化一次；折叠时由 Stack 裁掉下半，
+            // 透明度随进度收回，折叠行仍是干净的 surface。
+            clipBehavior: Clip.hardEdge,
+            children: [
+              if (art != null)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  top: 0,
+                  height: widget.topInset + expanded,
+                  child: Opacity(
+                    opacity: (1 - t).clamp(0.0, 1.0),
+                    child: _backdrop(context, art),
+                  ),
+                ),
+              Padding(
+                padding: EdgeInsets.only(top: widget.topInset),
+                child: SizedBox(
+                  key: _boxKey,
+                  height: lerpDouble(
+                    expanded,
+                    CollapsibleDetailHeader.kCollapsedHeight,
+                    t,
+                  ),
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final width = constraints.maxWidth;
+                      final metaRect = _metaRect;
+                      return ClipRect(
+                        child: Stack(
+                          children: [
+                            Positioned.fill(
+                              child: IgnorePointer(
+                                ignoring: t > 0.5,
+                                child: ExcludeSemantics(
+                                  excluding: t > 0.5,
+                                  child: OverflowBox(
+                                    alignment: Alignment.topCenter,
+                                    maxHeight: double.infinity,
+                                    child: _buildExpandedLayer(
+                                      theme,
+                                      layout,
+                                      subtitleLine,
+                                      t,
+                                      // 量到位置之前由占位那份顶上，量到后换成飞行块。
+                                      showInlineMeta: metaRect == null,
+                                    ),
+                                  ),
+                                ),
                               ),
                             ),
-                          ),
+                            if (metaRect != null)
+                              _buildFlyingMeta(
+                                theme,
+                                subtitleLine,
+                                metaRect,
+                                width,
+                                t,
+                              ),
+                            _buildFlyingButton(width, layout, expanded, t),
+                          ],
                         ),
-                      ),
-                      if (metaRect != null)
-                        _buildFlyingMeta(
-                          theme,
-                          subtitleLine,
-                          metaRect,
-                          width,
-                          t,
-                        ),
-                      _buildFlyingButton(width, layout, expanded, t),
-                    ],
+                      );
+                    },
                   ),
-                );
-              },
-            ),
+                ),
+              ),
+            ],
           ),
         );
       },
@@ -487,6 +622,7 @@ class _CollapsibleDetailHeaderState extends State<CollapsibleDetailHeader>
   }) {
     final cover = widget.coverBuilder;
     return Padding(
+      key: _expandedKey,
       padding: EdgeInsets.symmetric(
         horizontal: DetailHeader.kHorizontalPadding,
         vertical: layout.verticalPadding,
@@ -569,9 +705,10 @@ class _CollapsibleDetailHeaderState extends State<CollapsibleDetailHeader>
   ) {
     final endWidth =
         (width -
-                DetailHeader.kHorizontalPadding * 2 -
+                DetailHeader.kHorizontalPadding -
+                CollapsibleDetailHeader.kCollapsedRightPadding -
                 (_buttonSize?.width ?? 120) -
-                12)
+                _kMetaButtonGap)
             .clamp(0.0, double.infinity)
             .toDouble();
     final endTop = (CollapsibleDetailHeader.kCollapsedHeight - rect.height) / 2;
@@ -607,7 +744,9 @@ class _CollapsibleDetailHeaderState extends State<CollapsibleDetailHeader>
         (CollapsibleDetailHeader.kCollapsedHeight - buttonHeight) / 2;
     final endLeft = _buttonSize == null
         ? startLeft
-        : width - DetailHeader.kHorizontalPadding - _buttonSize!.width;
+        : width -
+              CollapsibleDetailHeader.kCollapsedRightPadding -
+              _buttonSize!.width;
 
     return Positioned(
       left: lerpDouble(startLeft, endLeft, t),

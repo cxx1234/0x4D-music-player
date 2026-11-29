@@ -28,6 +28,8 @@ class DetailTopBar extends StatefulWidget implements PreferredSizeWidget {
     required this.title,
     this.actions,
     this.titleOpacity,
+    this.overlayForegroundColor,
+    this.backgroundOpacity,
   });
 
   final String title;
@@ -40,6 +42,18 @@ class DetailTopBar extends StatefulWidget implements PreferredSizeWidget {
   /// 可折叠详情页在展开态把标题交给下方大标题，只在这里淡化/淡入，
   /// 用 `ValueListenable` 而不是重建整条栏。
   final ValueListenable<double>? titleOpacity;
+
+  /// 顶栏背景的淡入进度：0 = 全透明压在内容上，1 = 不透明 `surface`。
+  ///
+  /// 为空时保持现在的行为（背景由 Scaffold 的 material 提供，恒不透明）。
+  /// 只有页面开了 `extendBodyBehindAppBar` 才有意义。
+  final ValueListenable<double>? backgroundOpacity;
+
+  /// 顶栏压在内容（如歌手页 hero）上时的前景色；为空时保持主题默认、背景不透明。
+  ///
+  /// 非空时顶栏变透明压在内容上：背景随 [titleOpacity] 从透明淡到 `surface`，
+  /// 图标颜色同时从它渐变回 `onSurface` —— 出标题时顶栏也变成不透明。
+  final ValueListenable<Color?>? overlayForegroundColor;
 
   @override
   Size get preferredSize => Size.fromHeight(layoutConfig.detailTopBarHeight);
@@ -104,7 +118,7 @@ class _DetailTopBarState extends State<DetailTopBar> with RouteAware {
       WidgetsBinding.instance.addPostFrameCallback((_) => _measureAndReport());
     }
 
-    return Padding(
+    final content = Padding(
       padding: EdgeInsets.only(
         left: layoutConfig.detailTopBarLeftInset,
         right: 12,
@@ -139,6 +153,39 @@ class _DetailTopBarState extends State<DetailTopBar> with RouteAware {
           ),
         ),
       ),
+    );
+
+    // 透明态：背景随进度淡到 surface；给了前景色就同时把图标从它渐变回主题色
+    // （hero 的底色深浅不定，图标得跟着走；详情块的底片已经压过 scrim，主题色就够）。
+    final overlay = widget.overlayForegroundColor;
+    final progress =
+        widget.backgroundOpacity ??
+        (overlay == null ? null : widget.titleOpacity);
+    if (progress == null) return content;
+    return ValueListenableBuilder<double>(
+      valueListenable: progress,
+      builder: (context, t, child) {
+        var bar = child!;
+        if (overlay != null) {
+          bar = ValueListenableBuilder<Color?>(
+            valueListenable: overlay,
+            builder: (context, color, inner) => IconTheme.merge(
+              data: IconThemeData(
+                color: color == null
+                    ? null
+                    : Color.lerp(color, theme.colorScheme.onSurface, t),
+              ),
+              child: inner!,
+            ),
+            child: bar,
+          );
+        }
+        return ColoredBox(
+          color: theme.colorScheme.surface.withValues(alpha: t),
+          child: bar,
+        );
+      },
+      child: content,
     );
   }
 

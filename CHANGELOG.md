@@ -7,6 +7,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.3] - 2026-11-29
+
+### Changed
+- The artist page opens with a hero banner instead of a bare name: the newest
+  album cover sits against the right edge with its left edge feathered into a
+  blurred copy of itself, and the name draws over that tinted backdrop. The band
+  is 240/260/280 tall by window height and the hero also covers the app bar, so
+  the bar starts fully transparent and fades a surface background in together
+  with the title. The name colour is picked between the theme's `onSurface` and
+  white by measured contrast, escalating the scrim until it clears 4.5:1, so a
+  dark cover under a light theme no longer leaves dark text on a dark image.
+  The cover is capped at `min(0.70w, band x 1.5)` wide - uncapped, a square
+  cover in a 1440px window keeps only the middle 26% of its height. Artists
+  without art get half a CD standing behind the 1px `outlineVariant` line that
+  closes the band. The app bar title now appears when the name starts to be
+  clipped by the bar (threshold = hero height - name height - 24) rather than at
+  a fraction of a name block, and the sticky Songs row moved down by the bar
+  height because the body now extends behind it.
+- The album detail header paints the album cover blurred behind its expanded
+  block, the same backdrop the artist hero uses, so the two detail pages read as
+  one family. The blur sits in the expanded layer rather than the animating box,
+  so it rasterises once and is only clipped away as the header folds; its opacity
+  follows the fold progress, leaving the collapsed row on plain surface. A 0.70
+  surface scrim keeps the small `bodyMedium` rows readable over both light and
+  dark covers, so the text colours stay on theme. The album page also extends its
+  body behind the app bar, so the bar starts transparent over that backdrop and
+  fades its surface background in as the header folds; the header takes a
+  `topInset` of the bar height and the backdrop reaches up through it, which
+  keeps the collapsed row flush under the bar.
+- Detail header titles grew to `displaySmall` at `w100` (36px ultralight) so the
+  album, playlist and favourites headers match the artist hero, and they drop to
+  26px when the name needs a second line. The drop is measured with one
+  `TextPainter` pass, not guessed: at 36px two lines are 88px tall, taller than
+  the smallest tier's cover (170), which used to push the play-all button out of
+  the header box and let it overlap the info row. The header also takes its
+  expanded height as `max(tier height, measured content height)`, so an unusual
+  text scale can still grow it instead of clipping.
+
 ## [0.5.2] - 2026-11-29
 
 ### Added

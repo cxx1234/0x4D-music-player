@@ -1,16 +1,33 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:txvziwm/widgets/blurred_cover_backdrop.dart';
 import 'package:txvziwm/widgets/detail_header.dart';
 import 'package:txvziwm/widgets/detail_top_bar.dart';
 import 'package:txvziwm/widgets/play_all_button.dart';
 
 import 'helpers/l10n.dart';
 
+/// 最近的 [Opacity] 祖先的透明度（模糊底片折叠时靠它淡出）。
+double _backdropOpacity(WidgetTester tester) {
+  var opacity = 1.0;
+  tester.element(find.byType(BlurredCoverBackdrop)).visitAncestorElements((a) {
+    final widget = a.widget;
+    if (widget is Opacity) {
+      opacity = widget.opacity;
+      return false;
+    }
+    return true;
+  });
+  return opacity;
+}
+
 Widget _header({
+  String title = 'Album',
   String? subtitle = 'Artist',
   int? year,
   String? info = '12 首歌曲',
+  String? backdropArt,
 }) => MaterialApp(
   home: Scaffold(
     // Column 给子级无限高约束，与详情页里「头部 + 列表」的结构一致。
@@ -18,10 +35,11 @@ Widget _header({
       children: [
         DetailHeader(
           coverBuilder: _cover,
-          title: 'Album',
+          title: title,
           subtitle: subtitle,
           year: year,
           info: info,
+          backdropArt: backdropArt,
         ),
       ],
     ),
@@ -191,11 +209,63 @@ void main() {
       expect(find.textContaining(' · '), findsNothing);
     });
   });
+  group('标题字号', () {
+    Future<double?> pumpTitle(WidgetTester tester, String title) async {
+      tester.view.physicalSize = const Size(1200, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(_header(title: title));
+      return tester.widget<Text>(find.text(title)).style?.fontSize;
+    }
+
+    testWidgets('短标题一行放得下：用大字号 36', (tester) async {
+      expect(await pumpTitle(tester, 'Flower'), kDetailHeaderTitleSize);
+    });
+
+    testWidgets('长标题要换行：自动降到 26，头部高度不变', (tester) async {
+      const long = 'A very long album title that surely wraps onto two lines';
+      expect(await pumpTitle(tester, long), kDetailHeaderTitleWrappedSize);
+      expect(tester.getSize(find.byType(DetailHeader)).height, 236);
+    });
+  });
+
+  group('详情块模糊底片', () {
+    testWidgets('不传 backdropArt 时不铺底片（默认行为不变）', (tester) async {
+      await _pumpAtHeight(tester, 900);
+
+      expect(find.byType(BlurredCoverBackdrop), findsNothing);
+    });
+
+    testWidgets('传 backdropArt 时铺一层被裁剪的模糊底片，头高不变', (tester) async {
+      tester.view.physicalSize = const Size(1200, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(_header(backdropArt: '/nonexistent-cover.png'));
+
+      expect(find.byType(BlurredCoverBackdrop), findsOneWidget);
+      // 模糊会向外多画约 3σ，底片内部必须自带 ClipRect。
+      expect(
+        find.descendant(
+          of: find.byType(BlurredCoverBackdrop),
+          matching: find.byType(ClipRect),
+        ),
+        findsOneWidget,
+      );
+      // 底片是 Positioned.fill，不参与布局：头高仍是 236。
+      expect(tester.getSize(find.byType(DetailHeader)).height, 236);
+    });
+  });
+
   group('CollapsibleDetailHeader 吸附折叠', () {
     late ScrollController controller;
     late ValueNotifier<double> progress;
 
-    Widget buildPage({int itemCount = 40}) => localizedApp(
+    Widget buildPage({
+      int itemCount = 40,
+      String info = '12 首歌曲 · 43 分钟',
+      String? backdropArt,
+      double topInset = 0,
+    }) => localizedApp(
       home: Scaffold(
         body: Column(
           children: [
@@ -207,7 +277,9 @@ void main() {
               title: 'Album',
               subtitle: 'Artist',
               year: 2019,
-              info: '12 首歌曲 · 43 分钟',
+              info: info,
+              backdropArt: backdropArt,
+              topInset: topInset,
               onPlayAll: () {},
             ),
             Expanded(
@@ -222,7 +294,13 @@ void main() {
       ),
     );
 
-    Future<void> pumpAt900(WidgetTester tester, {int itemCount = 40}) async {
+    Future<void> pumpAt900(
+      WidgetTester tester, {
+      int itemCount = 40,
+      String? info,
+      String? backdropArt,
+      double topInset = 0,
+    }) async {
       tester.view.physicalSize = const Size(1200, 900);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
@@ -230,7 +308,14 @@ void main() {
       progress = ValueNotifier<double>(0);
       addTearDown(controller.dispose);
       addTearDown(progress.dispose);
-      await tester.pumpWidget(buildPage(itemCount: itemCount));
+      await tester.pumpWidget(
+        buildPage(
+          itemCount: itemCount,
+          info: info ?? '12 首歌曲 · 43 分钟',
+          backdropArt: backdropArt,
+          topInset: topInset,
+        ),
+      );
       // 首帧后的测量（post-frame）需要再走一帧才生效。
       await tester.pump();
     }
@@ -271,9 +356,75 @@ void main() {
       final button = tester.getRect(find.byType(PlayAllButton));
       expect(
         button.right,
-        closeTo(1200 - DetailHeader.kHorizontalPadding, 0.5),
+        closeTo(1200 - CollapsibleDetailHeader.kCollapsedRightPadding, 0.5),
       );
       expect(button.center.dy, closeTo(28, 0.5));
+    });
+
+    testWidgets('折叠行文本列只给按钮让出「按钮宽 + 12」，长文本不压到按钮上', (tester) async {
+      const longInfo =
+          '12 songs · 43 minutes - a deliberately long line so the text column '
+          'has to stop before the play-all button instead of running under it';
+      await pumpAt900(tester, info: longInfo);
+
+      controller.jumpTo(60);
+      await tester.pumpAndSettle();
+
+      final info = tester.getRect(find.text(longInfo).last);
+      final button = tester.getRect(find.byType(PlayAllButton));
+      expect(info.left, closeTo(DetailHeader.kHorizontalPadding, 0.5));
+      expect(info.right, closeTo(button.left - 12, 0.5));
+    });
+
+    testWidgets('展开态铺着模糊底片，折叠后淡出到 0（折叠行保持干净 surface）', (tester) async {
+      await pumpAt900(tester, backdropArt: '/nonexistent-cover.png');
+
+      expect(find.byType(BlurredCoverBackdrop), findsOneWidget);
+      expect(_backdropOpacity(tester), 1);
+
+      controller.jumpTo(60);
+      await tester.pumpAndSettle();
+      expect(_backdropOpacity(tester), 0);
+
+      controller.jumpTo(0);
+      await tester.pumpAndSettle();
+      expect(_backdropOpacity(tester), 1);
+    });
+
+    testWidgets('topInset 把整块下移，模糊底片盖住顶栏那段', (tester) async {
+      await pumpAt900(
+        tester,
+        backdropArt: '/nonexistent-cover.png',
+        topInset: 52,
+      );
+
+      // 展开高 236 + 顶栏 52
+      expect(headerHeight(tester), 236 + 52);
+      final backdrop = tester.getRect(find.byType(BlurredCoverBackdrop));
+      expect(backdrop.top, closeTo(0, 0.5));
+      expect(backdrop.bottom, closeTo(236 + 52, 0.5));
+
+      controller.jumpTo(60);
+      await tester.pumpAndSettle();
+      // 折叠行仍是 56，整体 56 + 52
+      expect(
+        headerHeight(tester),
+        CollapsibleDetailHeader.kCollapsedHeight + 52,
+      );
+    });
+
+    testWidgets('topInset 下飞行文本仍与占位重合，播放全部不压信息行', (tester) async {
+      const info = '12 首歌曲 · 43 分钟';
+      await pumpAt900(tester, topInset: 52);
+
+      final inline = tester.getRect(find.text(info).first);
+      final flying = tester.getRect(find.text(info).last);
+      // 测量基准必须是内容盒：差一个顶栏高度就会把文本画到按钮上。
+      expect(flying.top, closeTo(inline.top, 0.5));
+      expect(flying.left, closeTo(inline.left, 0.5));
+
+      final button = tester.getRect(find.byType(PlayAllButton));
+      expect(button.top, greaterThanOrEqualTo(flying.bottom));
     });
 
     testWidgets('回到顶部后重新展开', (tester) async {
@@ -358,6 +509,42 @@ void main() {
       await tester.pump();
 
       expect(titleOpacity().opacity, 1);
+    });
+
+    testWidgets('backgroundOpacity 让顶栏背景从透明淡到 surface，图标不动', (tester) async {
+      final progress = ValueNotifier<double>(0);
+      addTearDown(progress.dispose);
+
+      await tester.pumpWidget(
+        localizedApp(
+          home: Scaffold(
+            appBar: DetailTopBar(
+              title: 'Album',
+              titleOpacity: progress,
+              backgroundOpacity: progress,
+            ),
+            body: const SizedBox(),
+          ),
+        ),
+      );
+
+      ColoredBox bar() => tester.widget<ColoredBox>(
+        find
+            .ancestor(
+              of: find.byIcon(Icons.arrow_back),
+              matching: find.byType(ColoredBox),
+            )
+            .first,
+      );
+
+      expect(bar().color.a, 0);
+      // 没给 overlayForegroundColor：图标保持主题色，不被改写成白色。
+      expect(tester.widget<Icon>(find.byIcon(Icons.arrow_back)).color, isNull);
+
+      progress.value = 1;
+      await tester.pump();
+
+      expect(bar().color.a, 1);
     });
   });
 }

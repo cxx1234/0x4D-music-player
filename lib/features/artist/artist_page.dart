@@ -2,14 +2,17 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../core/constants/layout.dart';
 import '../../core/database/database.dart';
 import '../../core/services/service_locator.dart';
+import '../../core/utils/cover_palette.dart';
 import '../../core/utils/index_letters.dart';
 import '../../core/utils/logger.dart';
 import '../../core/utils/memoized_filter.dart';
 import '../../core/utils/scroll_title.dart';
 import '../../core/utils/search_util.dart';
 import '../../l10n/l10n.dart';
+import '../../widgets/artist_hero.dart';
 import '../../widgets/cached_album_art.dart';
 import '../../widgets/context_menu.dart';
 import '../../widgets/detail_top_bar.dart';
@@ -245,18 +248,25 @@ class _ArtistDetailPageState extends State<ArtistDetailPage> {
   /// 顶栏标题进度：0 = 隐藏（顶部大标题还在），1 = 显示（大标题已滚出）。
   final _titleOpacity = ValueNotifier<double>(0);
 
+  /// hero 上的前景色（名字与顶栏图标共用），由内容区按封面平均色算出来。
+  final _heroForeground = ValueNotifier<Color?>(null);
+
   @override
   void dispose() {
     _titleOpacity.dispose();
+    _heroForeground.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      // hero 的模糊底片要延伸到顶栏后面：顶栏一开始透明，出标题时才补背景。
+      extendBodyBehindAppBar: true,
       appBar: DetailTopBar(
         title: widget.artist.name,
         titleOpacity: _titleOpacity,
+        overlayForegroundColor: _heroForeground,
       ),
       // uiListenable（切歌 / 播放态 / 队列）：切歌与播放/暂停翻转都要刷新行内
       // 高亮，与其他详情页（专辑/播放列表/我的收藏）用法保持一致。
@@ -265,6 +275,7 @@ class _ArtistDetailPageState extends State<ArtistDetailPage> {
         builder: (context, _) => _ArtistDetailContent(
           artist: widget.artist,
           titleOpacity: _titleOpacity,
+          heroForeground: _heroForeground,
         ),
       ),
     );
@@ -277,9 +288,13 @@ class _ArtistDetailContent extends StatefulWidget {
   /// 顶栏标题透明度（是否显示由页面滚动位置决定）。
   final ValueNotifier<double> titleOpacity;
 
+  /// hero 前景色：内容区算出后写回，顶栏图标在透明态用它。
+  final ValueNotifier<Color?> heroForeground;
+
   const _ArtistDetailContent({
     required this.artist,
     required this.titleOpacity,
+    required this.heroForeground,
   });
 
   @override
@@ -305,10 +320,18 @@ class _ArtistDetailContentState extends State<_ArtistDetailContent>
   bool _albumMoreLeft = false;
   bool _albumMoreRight = false;
 
-  /// 顶部名字块（含内边距）的实测高度；量到之前不做标题切换。
+  /// hero 里名字文本的实测高度；量到之前不做标题切换。
   final _nameKey = GlobalKey();
   double _nameExtent = 0;
   bool _titleShown = false;
+
+  /// hero 布局：随窗口尺寸变化，进而在 build / didChangeDependencies 里刷新。
+  late ArtistHeroLayout _heroLayout;
+
+  /// 最新专辑封面的平均色（null = 没有封面或还没算完）。
+  Color? _coverAverage;
+  String? _coverAveragePath;
+  int _paletteToken = 0;
 
   /// 滚动区与「歌曲」区块标题：量两者相对位置，判断标题是否已贴住顶栏。
   final _viewportKey = GlobalKey();
@@ -328,6 +351,27 @@ class _ArtistDetailContentState extends State<_ArtistDetailContent>
     curve: Curves.easeOutCubic,
     reverseCurve: Curves.easeInCubic,
   );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // MediaQuery 只能在这里（或 build 里）读，滚动监听里读会抛断言。
+    _heroLayout = _resolveHeroLayout();
+  }
+
+  ArtistHeroLayout _resolveHeroLayout() => resolveArtistHeroLayout(
+    windowHeight: MediaQuery.sizeOf(context).height,
+    windowWidth: MediaQuery.sizeOf(context).width,
+    topInset: layoutConfig.detailTopBarHeight,
+  );
+
+  /// 顶栏标题的阈值：名字开始被顶栏裁掉时（hero 高 − 名字高 − 名字下内边距）。
+  double get _titleThreshold =>
+      _heroLayout.totalHeight - _nameExtent - kArtistHeroNameBottom;
+
+  /// hero 用的封面：最新那张专辑（列表按年份升序，取末尾）。
+  String? get _heroCoverPath =>
+      _albums.isEmpty ? null : _albums.last.albumArtFilePath;
 
   @override
   void initState() {
@@ -376,6 +420,23 @@ class _ArtistDetailContentState extends State<_ArtistDetailContent>
       _songs = songs;
       _loading = false;
     });
+    _syncCoverAverage();
+  }
+
+  /// 封面换了就重算平均色（16×16 小图解码，很便宜；结果按路径缓存）。
+  void _syncCoverAverage() {
+    final path = _heroCoverPath;
+    if (path == _coverAveragePath) return;
+    _coverAveragePath = path;
+    _coverAverage = null;
+    unawaited(_loadCoverAverage(path));
+  }
+
+  Future<void> _loadCoverAverage(String? path) async {
+    final token = ++_paletteToken;
+    final color = await averageCoverColor(path);
+    if (!mounted || token != _paletteToken) return;
+    setState(() => _coverAverage = color);
   }
 
   void _onSongsError(Object error, StackTrace stackTrace) {
@@ -402,10 +463,8 @@ class _ArtistDetailContentState extends State<_ArtistDetailContent>
     if (!position.hasContentDimensions) return;
     final show = shouldShowTopBarTitle(
       offset: position.pixels,
-      headerExtent: _nameExtent,
+      threshold: _titleThreshold,
       currentlyShown: _titleShown,
-      // 名字块还没完全滚出就补标题，别等它彻底离场。
-      revealRatio: _kTitleRevealRatio,
     );
     if (show == _titleShown) return;
     setState(() => _titleShown = show);
@@ -429,18 +488,16 @@ class _ArtistDetailContentState extends State<_ArtistDetailContent>
     final viewport = _viewportKey.currentContext?.findRenderObject();
     if (header is! RenderBox || viewport is! RenderBox) return;
     if (!header.hasSize || !viewport.hasSize) return;
-    // 相对滚动区顶边的纵向位置：<= 0 表示已经没有余量，顶栏下方就是它。
+    // 相对滚动区顶边的纵向位置。视口顶边就是窗口顶边（body 延伸到了顶栏后面），
+    // 减掉顶栏高度才是"贴住顶栏下沿"。
     final top = header.localToGlobal(Offset.zero, ancestor: viewport).dy;
-    final stuck = top <= 0.5;
+    final stuck = top <= layoutConfig.detailTopBarHeight + 0.5;
     if (stuck == _songsHeaderStuck) return;
     setState(() => _songsHeaderStuck = stuck);
   }
 
   /// 左右淡出提示的宽度。
   static const double _kAlbumFadeWidth = 32;
-
-  /// 顶栏标题的显示阈值 = 名字块高度 × 该比例（滚出一半就补标题）。
-  static const double _kTitleRevealRatio = 0.5;
 
   /// 吸顶行落下的位移与时长：从顶栏下方滑进来，抹掉快速滚动时的瞬间切换。
   static const double _kStuckSlideOffset = 8;
@@ -502,12 +559,20 @@ class _ArtistDetailContentState extends State<_ArtistDetailContent>
     if (_loading) return const Center(child: CircularProgressIndicator());
 
     final theme = Theme.of(context);
-    // 名字块高度随换行/字号变化，首帧后量一次，作为顶栏标题的切换阈值。
+    _heroLayout = _resolveHeroLayout();
+    // 封面平均色 → hero 配色；没封面时用主题色当基调（同一套对比度判定）。
+    final heroTint = resolveArtistHeroTint(
+      average: _coverAverage ?? theme.colorScheme.primaryContainer,
+      scheme: theme.colorScheme,
+    );
+    // 名字文本高度随换行/字号变化，首帧后量一次，作为顶栏标题的切换阈值。
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _measureName();
       // 轨道内容宽度要到首帧后才知道，用它决定左右淡出提示是否出现。
       _onAlbumScroll();
       _syncSongsHeaderStuck();
+      // 顶栏图标在透明态用 hero 的前景色（build 里写 notifier 会触发重建）。
+      widget.heroForeground.value = heroTint.foreground;
     });
 
     // 整页滚动：名字 → 专辑区块 → 歌曲区块 → 歌曲列表共用 _scroll，
@@ -518,12 +583,16 @@ class _ArtistDetailContentState extends State<_ArtistDetailContent>
       child: Stack(
         fit: StackFit.expand,
         children: [
-          KeyedSubtree(key: _viewportKey, child: _buildScrollView(theme)),
+          KeyedSubtree(
+            key: _viewportKey,
+            child: _buildScrollView(theme, heroTint),
+          ),
           // 「歌曲」标题滚到顶栏下方就由这个副本接住，歌曲行从它后面滑过。
           // 吸附瞬间从顶栏下方滑入 8px：快速滚动时看不见生硬的切换。
           if (_songsHeaderStuck)
             Positioned(
-              top: 0,
+              // 顶栏透明叠在 hero 上，吸顶行要落在它下沿。
+              top: layoutConfig.detailTopBarHeight,
               left: 0,
               right: 0,
               child: TweenAnimationBuilder<double>(
@@ -540,30 +609,18 @@ class _ArtistDetailContentState extends State<_ArtistDetailContent>
     );
   }
 
-  Widget _buildScrollView(ThemeData theme) {
+  Widget _buildScrollView(ThemeData theme, ArtistHeroTint heroTint) {
     return CustomScrollView(
       controller: _scroll,
       slivers: [
-        // 顶部：歌手名（大标题）
+        // 顶部 hero：模糊封面打底 + 右侧贴边封面 + 大名字（见 artist_hero.dart）
         SliverToBoxAdapter(
-          child: KeyedSubtree(
-            key: _nameKey,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(26, 36, 16, 24),
-              child: Semantics(
-                header: true,
-                child: Text(
-                  widget.artist.name,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  // 主视觉：比其余标题大一号、字重放轻。
-                  style: theme.textTheme.displayMedium?.copyWith(
-                    fontWeight: FontWeight.w100,
-                    letterSpacing: -1,
-                  ),
-                ),
-              ),
-            ),
+          child: ArtistHero(
+            artistName: widget.artist.name,
+            layout: _heroLayout,
+            tint: heroTint,
+            albumArtFilePath: _heroCoverPath,
+            nameKey: _nameKey,
           ),
         ),
         // Albums section

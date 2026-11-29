@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../core/constants/layout.dart';
 import '../../core/database/database.dart';
 import '../../core/services/service_locator.dart';
 import '../../core/utils/duration_format.dart';
@@ -257,9 +258,12 @@ class _AlbumDetailPageState extends State<AlbumDetailPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      // 头部模糊底片要延伸到顶栏后面：顶栏一开始透明，折叠出标题时才补背景。
+      extendBodyBehindAppBar: true,
       appBar: DetailTopBar(
         title: widget.album.name,
         titleOpacity: _titleOpacity,
+        backgroundOpacity: _titleOpacity,
       ),
       body: _AlbumDetailContent(
         album: widget.album,
@@ -372,6 +376,10 @@ class _AlbumDetailContentState extends State<_AlbumDetailContent> {
               subtitle: _albumSubtitle(context.l10n, widget.album),
               year: widget.album.year,
               info: detailInfoLabel(context.l10n, _songs),
+              // 封面色调铺在展开态头部：与歌手页 hero 同一套模糊底片，
+              // 并盖住顶栏那段（顶栏透明）。
+              backdropArt: widget.album.albumArtFilePath,
+              topInset: layoutConfig.detailTopBarHeight,
               onPlayAll: () =>
                   ServiceLocator.player.playFromList(_songs, startIndex: 0),
             ),

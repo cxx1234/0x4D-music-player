@@ -13,6 +13,7 @@
 
 - ~~P1 高频重建削减（播放页局部化、`uiListenable`、进度条自订阅、`PlayQueue.songs` 缓存视图）~~
 - ~~P2 封面降采样解码（`cacheWidth` + `gaplessPlayback`）~~
+- 歌手页 hero（2026-11-29）：模糊底片与清晰封面各解一次，解码宽按显示宽 × DPR 钳到 64~2048（1440 窗口约 600 / 470），两张都走同一份磁盘缓存；模糊层是**静态** `ImageFiltered`（σ=48），不跟滚动/尺寸动画变化，避免 Impeller 层的重复光栅化。平均色另解一张 16×16 小图并按封面路径缓存。
 - ~~1.1 搜索过滤结果缓存（`QueryFilterCache`，四页过滤 getter 接入）~~
 - ~~1.2 关键区域加 `RepaintBoundary`（歌词区 / 播放页封面信息卡 / `CoverCard` 网格；不含长列表逐行）~~
 - ~~1.3 歌手详情定向查专辑（`getAlbumsByIds` 空集合短路，替代全表拉取）~~
