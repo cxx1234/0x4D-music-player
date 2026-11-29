@@ -46,6 +46,11 @@ void main() {
       print('    album       : ${m.album}');
       print('    albumArtist : ${m.albumArtist ?? '(空)'}');
       print(
+        '    audio       : ${m.codec.isEmpty ? '(未知)' : m.codec} / '
+        '${m.sampleRate} Hz / ${m.bitDepth} bit / ${m.channels} ch / '
+        '${m.bitrate} bps',
+      );
+      print(
         '    lyrics?     : ${m.lyrics != null ? 'YES (${m.lyrics!.length} 字符)' : 'NO'}',
       );
 

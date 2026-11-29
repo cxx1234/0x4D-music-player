@@ -1532,6 +1532,12 @@ abstract class AppLocalizations {
   /// **'Sample rate'**
   String get songInfoSampleRate;
 
+  /// Song info row label: bits per sample (16 bit / 24 bit). Shown only for lossless files.
+  ///
+  /// In en, this message translates to:
+  /// **'Bit depth'**
+  String get songInfoBitDepth;
+
   /// Song info row label: track duration.
   ///
   /// In en, this message translates to:

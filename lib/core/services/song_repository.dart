@@ -664,6 +664,8 @@ class SongRepository {
       genre: Value(scanned.genre),
       bitrate: Value(scanned.bitrate),
       sampleRate: Value(scanned.sampleRate),
+      bitDepth: Value(scanned.bitDepth),
+      codec: Value(scanned.codec),
       albumArtFilePath: Value(albumArtPath),
       hasEmbeddedArt: Value(scanned.hasEmbeddedArt ? 1 : 0),
       hasEmbeddedLyrics: Value(scanned.hasEmbeddedLyrics ? 1 : 0),

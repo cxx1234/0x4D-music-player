@@ -21,7 +21,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.e);
 
   @override
-  int get schemaVersion => 6;
+  int get schemaVersion => 7;
 
   @override
   MigrationStrategy get migration {
@@ -52,6 +52,10 @@ class AppDatabase extends _$AppDatabase {
         }
         if (from <= 5) {
           await _createIndexes();
+        }
+        if (from <= 6) {
+          await m.addColumn(songs, songs.bitDepth);
+          await m.addColumn(songs, songs.codec);
         }
       },
     );

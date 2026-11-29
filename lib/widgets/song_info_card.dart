@@ -144,10 +144,10 @@ class SongInfoCard extends StatelessWidget {
   );
 
   String get _metaText {
-    final fileType = fileTypeLabel(song.fileName);
     final parts = <String>[
-      if (fileType.isNotEmpty) fileType,
-      if (song.sampleRate != null) '${song.sampleRate} Hz',
+      ?formatFileType(fileTypeLabel(song.fileName), song.codec),
+      ?formatSampleRate(song.sampleRate),
+      ?formatBitDepth(song.bitDepth),
     ];
     return parts.join(' | ');
   }

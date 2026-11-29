@@ -76,7 +76,7 @@ class _SongInfoViewState extends State<SongInfoView> {
                       children: [
                         _InfoRow(
                           label: l10n.songInfoFormat,
-                          value: data.fileType,
+                          value: formatFileType(data.fileType, data.codec),
                         ),
                         _InfoRow(
                           label: l10n.songInfoBitrate,
@@ -85,6 +85,10 @@ class _SongInfoViewState extends State<SongInfoView> {
                         _InfoRow(
                           label: l10n.songInfoSampleRate,
                           value: formatSampleRate(data.sampleRate),
+                        ),
+                        _InfoRow(
+                          label: l10n.songInfoBitDepth,
+                          value: formatBitDepth(data.bitDepth),
                         ),
                         _InfoRow(
                           label: l10n.songInfoDuration,

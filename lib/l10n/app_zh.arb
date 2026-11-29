@@ -239,6 +239,7 @@
   "songInfoFormat": "格式",
   "songInfoBitrate": "平均码率",
   "songInfoSampleRate": "采样率",
+  "songInfoBitDepth": "位深",
   "songInfoDuration": "时长",
   "songInfoFileSize": "文件大小",
   "songInfoModifiedAt": "修改时间",

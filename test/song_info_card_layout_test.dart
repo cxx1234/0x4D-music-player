@@ -8,14 +8,15 @@ import 'package:txvziwm/widgets/song_info_card.dart';
 
 import 'helpers/l10n.dart';
 
-Song _song({String? album, int? albumId}) => Song(
+Song _song({String? album, int? albumId, String fileName = 'track.flac'}) =>
+    Song(
   id: 1,
   title: 'Track',
   artist: 'Artist',
   album: album,
   albumId: albumId,
-  filePath: '/music/track.flac',
-  fileName: 'track.flac',
+  filePath: '/music/$fileName',
+  fileName: fileName,
   hasEmbeddedArt: 0,
   hasEmbeddedLyrics: 0,
   dateAdded: DateTime(2020),
@@ -262,6 +263,62 @@ void main() {
       await tester.tap(find.byType(CachedAlbumArt));
       await tester.pump();
       expect(opened, 0);
+    });
+  });
+
+  group('SongInfoCard 技术信息行', () {
+    testWidgets('格式（含编码）| 采样率 | 位深', (tester) async {
+      await tester.pumpWidget(
+        _card(
+          Song(
+            id: 2,
+            title: 'Hi-Res',
+            artist: 'Artist',
+            filePath: '/music/hires.m4a',
+            fileName: 'hires.m4a',
+            fileSize: 1000,
+            bitDepth: 24,
+            codec: 'ALAC',
+            sampleRate: 96000,
+            hasEmbeddedArt: 0,
+            hasEmbeddedLyrics: 0,
+            dateAdded: DateTime(2020),
+            playCount: 0,
+            isFavorite: 0,
+            isAvailable: 1,
+          ),
+          isNarrow: true,
+          coverSize: 200,
+        ),
+      );
+      expect(find.text('M4A (ALAC) | 96 kHz | 24 bit'), findsOneWidget);
+    });
+
+    testWidgets('有损格式省略位深，编码与扩展名相同时不重复', (tester) async {
+      await tester.pumpWidget(
+        _card(
+          Song(
+            id: 3,
+            title: 'MP3',
+            artist: 'Artist',
+            filePath: '/music/lossy.mp3',
+            fileName: 'lossy.mp3',
+            fileSize: 1000,
+            bitrate: 320000,
+            codec: 'MP3',
+            sampleRate: 44100,
+            hasEmbeddedArt: 0,
+            hasEmbeddedLyrics: 0,
+            dateAdded: DateTime(2020),
+            playCount: 0,
+            isFavorite: 0,
+            isAvailable: 1,
+          ),
+          isNarrow: true,
+          coverSize: 200,
+        ),
+      );
+      expect(find.text('MP3 | 44.1 kHz'), findsOneWidget);
     });
   });
 }

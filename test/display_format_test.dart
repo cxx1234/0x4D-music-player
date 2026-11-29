@@ -37,11 +37,17 @@ void main() {
   });
 
   group('formatBitrate', () {
-    test('kbps 与 Mbps 分档', () {
+    test('一律 kbps，超过 1 Mbps 也不换单位', () {
       expect(formatBitrate(320000), '320 kbps');
-      expect(formatBitrate(1000000), '1.00 Mbps');
-      expect(formatBitrate(1044077), '1.04 Mbps');
-      expect(formatBitrate(3196995), '3.20 Mbps');
+      expect(formatBitrate(1000000), '1000 kbps');
+      expect(formatBitrate(1044077), '1044 kbps');
+      expect(formatBitrate(3196995), '3197 kbps');
+    });
+
+    test('取整到 1 kbps', () {
+      expect(formatBitrate(1000), '1 kbps');
+      expect(formatBitrate(1499), '1 kbps');
+      expect(formatBitrate(1500), '2 kbps');
     });
 
     test('空值或非正数返回 null', () {
@@ -65,10 +71,51 @@ void main() {
     });
   });
 
+  group('formatBitDepth', () {
+    test('位深带 bit 单位', () {
+      expect(formatBitDepth(16), '16 bit');
+      expect(formatBitDepth(24), '24 bit');
+    });
+
+    test('空值或非正数返回 null（有损格式没有位深）', () {
+      expect(formatBitDepth(null), isNull);
+      expect(formatBitDepth(0), isNull);
+    });
+  });
+
+  group('formatFileType', () {
+    test('编码与扩展名不同时才拼接（MP4 家族 / 改名文件 / 压缩 WAV）', () {
+      expect(formatFileType('M4A', 'ALAC'), 'M4A (ALAC)');
+      expect(formatFileType('M4A', 'AAC-LC'), 'M4A (AAC-LC)');
+      expect(formatFileType('MP3', 'FLAC'), 'MP3 (FLAC)');
+      expect(formatFileType('WAV', 'PCM'), 'WAV (PCM)');
+      expect(formatFileType('OGG', 'Opus'), 'OGG (Opus)');
+    });
+
+    test('扩展名本身就是编码时不重复', () {
+      expect(formatFileType('MP3', 'MP3'), 'MP3');
+      expect(formatFileType('FLAC', 'FLAC'), 'FLAC');
+      expect(formatFileType('MP3', 'mp3'), 'MP3');
+      expect(formatFileType('FLAC', ' FLAC '), 'FLAC');
+    });
+
+    test('容器没识别出编码时只显示容器，空白也照旧', () {
+      expect(formatFileType('M4A', null), 'M4A');
+      expect(formatFileType('M4A', ''), 'M4A');
+      expect(formatFileType('M4A', '   '), 'M4A');
+    });
+
+    test('无扩展名时只显示编码，两者都缺返回 null', () {
+      expect(formatFileType('', 'ALAC'), 'ALAC');
+      expect(formatFileType('', null), isNull);
+      expect(formatFileType('', ''), isNull);
+    });
+  });
+
   group('averageBitrateBps', () {
     test('用文件大小 ÷ 时长，忽略解析器给的位率', () {
-      // 真实样本：16-bit / 44.1 kHz FLAC，解析器返回 705600（PCM 位率），
-      // 实际平均码率 ≈ 1044077。
+      // 真实样本：16-bit / 44.1 kHz FLAC。文件级平均码率 ≈ 1044077，
+      // 与解析器的音频流码率（约 1.03 Mbps）不是同一个口径。
       final value = averageBitrateBps(
         fileSize: 36544379,
         durationMs: 280013,

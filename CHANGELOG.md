@@ -30,8 +30,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   twice yields the same playlist.
 - The import sheet reports how many entries were matched by metadata rather than
   by path, so "12 of 20 songs" no longer goes unexplained.
+- The song info panel has a `Bit depth` row, and the now-playing info card's
+  technical line reads `M4A (ALAC) | 96 kHz | 24 bit`. The depth comes from FLAC's
+  `STREAMINFO` block or ALAC's magic cookie. The codec now comes from the parser
+  rather than the file extension, so `ALAC`, `AAC-LC`, `HE-AAC`, `Opus`, `PCM`
+  and friends are shown too; it is only appended when it adds something, so
+  `MP3` and `FLAC` files are not labelled `MP3 (MP3)`. Lossy files have no bit
+  depth, so that part stays hidden. `songs.bit_depth` and `songs.codec` are added
+  by schema v7, and existing rows keep them empty until a force rescan re-parses
+  them
 
 ### Changed
+- The song info panel shows every bitrate in `kbps`, including lossless files that
+  used to switch to `1.04 Mbps` at the one-megabit mark. One unit per column keeps
+  the values comparable at a glance, and a rounded `kbps` figure is precise enough
+  to tell bitrate tiers apart.
 - The library paints before the quick sync instead of after it. That sync's
   synchronous part measured 35-158 ms on a real library and competed with the
   first frame on launch. The song list already comes from a live query, so the
@@ -46,6 +59,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   to parsing inline, so lyrics never go missing.
 - Import reads the library once and builds in-memory indexes instead of issuing
   one `SELECT` per entry, which matters for long playlists on large libraries.
+- The pinned `audio_metadata_reader` fork moves to `3ff5d5e` on its `app` branch.
+  It merges the two upstream commits made after 1.8.1 (Ogg/Opus duration read from
+  the stream tail instead of a full page walk; MP4 metadata kept when a tagger
+  appended non-box bytes after the last box) and adds fork-only work: a `codec`
+  name for every container, `bitDepth` and `channels` for FLAC and ALAC, the
+  decoded channel layout from AAC's `esds`, and a real average bitrate for FLAC
+  and MP4 taken from the audio frames or the `stsz` sample table instead of
+  `bitDepth × sampleRate`. `albumArtist` and embedded lyrics are unchanged
 
 ### Fixed
 - Repeat-one stopped updating the interface after the first pass. The native
@@ -63,6 +84,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   per-entry lookup ignored `is_available`, so a stale row matched and was
   inserted, while the playlist view - which filters on `is_available = 1` - kept
   it hidden. Matching now runs against available songs only.
+- MP3 files tagged only with APEv2 lost their bitrate, sample rate and duration.
+  APEv2 is a tag, not a container: the parser checked for it before the MP3
+  detector, so such a file was handed to the tag-only APE reader and its audio
+  properties came back empty. Container signatures are now checked first and
+  MPEG audio always goes to the MP3 parser, which merges a trailing APEv2 tag
+  itself. The same fix stops a WAV or MP4 that ends with an ID3v1/APEv2 trailer
+  from being misdetected. Existing rows recover these values on a force rescan
 - Duplicate entries inside an `.m3u8` inflated the reported import count, because
   the insert step skips songs already in the target playlist. They are now
   de-duplicated before counting and reported separately from unmatched entries.

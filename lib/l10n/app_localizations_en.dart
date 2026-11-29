@@ -903,6 +903,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get songInfoSampleRate => 'Sample rate';
 
   @override
+  String get songInfoBitDepth => 'Bit depth';
+
+  @override
   String get songInfoDuration => 'Duration';
 
   @override

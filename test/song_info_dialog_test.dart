@@ -15,6 +15,9 @@ SongInfoData _data({
   int? durationMs = 268000,
   int? bitrateBps = 1044077,
   int? sampleRate = 44100,
+  int? bitDepth,
+  String? codec,
+  String fileType = 'FLAC',
   int? fileSize = 10485760,
   bool isAvailable = true,
   bool hasEmbeddedLyrics = false,
@@ -34,11 +37,13 @@ SongInfoData _data({
     durationMs: durationMs,
     bitrateBps: bitrateBps,
     sampleRate: sampleRate,
+    bitDepth: bitDepth,
+    codec: codec,
     fileSize: fileSize,
     modifiedAt: null,
     addedAt: DateTime(2026, 11, 19),
     filePath: '/music/Track.flac',
-    fileType: 'FLAC',
+    fileType: fileType,
     playCount: playCount,
     isFavorite: isFavorite,
     isAvailable: isAvailable,
@@ -68,7 +73,7 @@ void main() {
     expect(find.text('播放'), findsOneWidget);
 
     expect(find.text('FLAC'), findsOneWidget);
-    expect(find.text('1.04 Mbps'), findsOneWidget);
+    expect(find.text('1044 kbps'), findsOneWidget);
     expect(find.text('44.1 kHz'), findsOneWidget);
     expect(find.text('4:28'), findsOneWidget);
     expect(find.text('10.0 MB'), findsOneWidget);
@@ -76,6 +81,31 @@ void main() {
     expect(find.text('Various'), findsOneWidget);
     expect(find.text('播放次数'), findsOneWidget);
     expect(find.text('关闭'), findsOneWidget);
+  });
+
+  testWidgets('位深与编解码器：M4A 显示容器 + 编码，位深单独一行', (tester) async {
+    await tester.pumpWidget(
+      _view(
+        _data(
+          fileType: 'M4A',
+          sampleRate: 96000,
+          bitDepth: 24,
+          codec: 'ALAC',
+        ),
+      ),
+    );
+
+    expect(find.text('位深'), findsOneWidget);
+    expect(find.text('24 bit'), findsOneWidget);
+    expect(find.text('96 kHz'), findsOneWidget);
+    // 编解码器没有单独的 l10n 标签，与容器合并显示。
+    expect(find.text('M4A (ALAC)'), findsOneWidget);
+  });
+
+  testWidgets('有位深但无 codec 时只显示容器（FLAC / MP3）', (tester) async {
+    await tester.pumpWidget(_view(_data(bitDepth: 16, codec: null)));
+    expect(find.text('16 bit'), findsOneWidget);
+    expect(find.text('FLAC'), findsOneWidget);
   });
 
   testWidgets('空值行整行隐藏（年份 / 码率 / 歌词文件）', (tester) async {
@@ -94,6 +124,7 @@ void main() {
     expect(find.text('年份'), findsNothing);
     expect(find.text('平均码率'), findsNothing);
     expect(find.text('采样率'), findsNothing);
+    expect(find.text('位深'), findsNothing);
     expect(find.text('内嵌歌词'), findsNothing);
     expect(find.text('歌词文件'), findsNothing);
   });

@@ -35,13 +35,13 @@ String? formatDurationMs(int? milliseconds) {
   return '$hours:$twoDigitMinutes:$twoDigitSeconds';
 }
 
-/// 码率（bit/s）→ `320 kbps` / `1.41 Mbps`；空值或非正数返回 null。
+/// 码率（bit/s）→ `320 kbps` / `1044 kbps`；空值或非正数返回 null。
+///
+/// 一律按 kbps 显示（不切 Mbps）：同一列里单位统一，无损文件才不会在
+/// `1.04 Mbps` 与 `863 kbps` 之间跳档。取整到 1 kbps，足够区分码率档位。
 String? formatBitrate(int? bitsPerSecond) {
   if (bitsPerSecond == null || bitsPerSecond <= 0) return null;
-  if (bitsPerSecond < 1000 * 1000) {
-    return '${(bitsPerSecond / 1000).round()} kbps';
-  }
-  return '${(bitsPerSecond / (1000 * 1000)).toStringAsFixed(2)} Mbps';
+  return '${(bitsPerSecond / 1000).round()} kbps';
 }
 
 /// 采样率（Hz）→ `44.1 kHz` / `96 kHz`；空值或非正数返回 null。
@@ -54,12 +54,31 @@ String? formatSampleRate(int? hertz) {
   return '$text kHz';
 }
 
+/// 位深 → `16 bit` / `24 bit`；空值或非正数返回 null。
+String? formatBitDepth(int? bits) {
+  if (bits == null || bits <= 0) return null;
+  return '$bits bit';
+}
+
+/// 格式行的文本：容器 + 必要的编码，例如 `M4A (ALAC)`、`MP3 (FLAC)`。
+///
+/// 编码名由解析器给出（`ALAC` / `AAC-LC` / `FLAC` / `PCM` …，空串表示容器没
+/// 识别出来）。只在与扩展名不同时拼接 —— `MP3`、`FLAC` 这类扩展名本身就是编码，
+/// 拼上去只是 `MP3 (MP3)`；MP4 家族、改名文件、压缩 WAV 才需要补。
+String? formatFileType(String fileType, String? codec) {
+  final name = codec?.trim() ?? '';
+  final distinct = name.isNotEmpty && name.toUpperCase() != fileType.toUpperCase()
+      ? name
+      : null;
+  if (fileType.isEmpty) return distinct;
+  return distinct == null ? fileType : '$fileType ($distinct)';
+}
+
 /// 文件平均码率（bit/s）：`文件大小 × 8 ÷ 时长`。
 ///
-/// 解析器给的 `bitrate` **不能直接展示**：FLAC 返回的是「位深 × 采样率」的
-/// PCM 位率（16-bit / 44.1 kHz 恒为 705.6 kbps，与压缩后的体积无关），VBR
-/// MP3 也只是某一帧的值 —— 见 `docs/Pitfalls.md` C17。只有算不出平均码率时
-/// 才回退解析值。
+/// 解析器给的 `bitrate` **不能直接展示**：它是音频流口径（fork 对 FLAC / MP4
+/// 已按真实音频帧计算），不含容器与封面开销；VBR MP3 更是只有某一帧的值 ——
+/// 见 `docs/Pitfalls.md` C17。只有算不出平均码率时才回退解析值。
 int? averageBitrateBps({int? fileSize, int? durationMs, int? fallbackBps}) {
   if (fileSize != null &&
       fileSize > 0 &&

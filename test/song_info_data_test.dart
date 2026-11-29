@@ -8,6 +8,9 @@ Song _song({
   int? durationMs = 280013,
   int? bitrate = 705600,
   int? sampleRate = 44100,
+  int? bitDepth,
+  String? codec,
+  String fileName = '大地に咲く旋律.flac',
   int? albumId,
   String? albumArtFilePath,
   int hasEmbeddedArt = 0,
@@ -26,14 +29,16 @@ Song _song({
     trackNumber: 2,
     discNumber: 1,
     durationMs: durationMs,
-    filePath: '/music/大地に咲く旋律.flac',
-    fileName: '大地に咲く旋律.flac',
+    filePath: '/music/$fileName',
+    fileName: fileName,
     fileSize: fileSize,
     lastModifiedMs: 1700000000000,
     year: 2019,
     genre: 'J-Pop',
     bitrate: bitrate,
     sampleRate: sampleRate,
+    bitDepth: bitDepth,
+    codec: codec,
     albumArtFilePath: albumArtFilePath,
     lyricsFilePath: lyricsFilePath,
     hasEmbeddedArt: hasEmbeddedArt,
@@ -71,6 +76,19 @@ void main() {
     final data = SongInfoData.fromSong(song);
     expect(data.lyricsFilePath, isNull);
     expect(data.albumArtFilePath, isNull);
+  });
+
+  test('位深与编码名直接透出', () {
+    final data = SongInfoData.fromSong(
+      _song(fileName: 'track.m4a', bitDepth: 24, codec: 'ALAC'),
+    );
+    expect(data.bitDepth, 24);
+    expect(data.codec, 'ALAC');
+  });
+
+  test('空编码名归一为 null（旧行未回填时不留空串）', () {
+    expect(SongInfoData.fromSong(_song(codec: '  ')).codec, isNull);
+    expect(SongInfoData.fromSong(_song()).codec, isNull);
   });
 
   test('字段映射：格式、日期、收藏与可用性', () {

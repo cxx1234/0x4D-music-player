@@ -1074,6 +1074,10 @@
   "@songInfoSampleRate": {
     "description": "Song info row label: sample rate in kHz."
   },
+  "songInfoBitDepth": "Bit depth",
+  "@songInfoBitDepth": {
+    "description": "Song info row label: bits per sample (16 bit / 24 bit). Shown only for lossless files."
+  },
   "songInfoDuration": "Duration",
   "@songInfoDuration": {
     "description": "Song info row label: track duration."

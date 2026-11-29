@@ -9,9 +9,8 @@ import '../../core/utils/display_format.dart';
 /// 面板搬进独立窗口（另一个 Flutter engine），整份数据可以原样传过去，
 /// `SongInfoView` 不需要改动。见 `docs/UI-Rules.md` §18。
 ///
-/// Phase 2 的技术字段（位深 / 声道 / ALAC-vs-AAC，解析器尚未暴露）就加在这里：
-/// 新字段保持可空，View 里对应 `_InfoRow` 在值为 null 时整行自动隐藏。
-/// 见 `docs/TODO.md` §5。
+/// 技术字段（位深 / 编解码器）保持可空，View 里对应 `_InfoRow` 在值为 null 时
+/// 整行自动隐藏。声道解析器已给出但暂不入库，见 `docs/TODO.md` §5。
 @immutable
 class SongInfoData {
   const SongInfoData({
@@ -26,6 +25,8 @@ class SongInfoData {
     required this.durationMs,
     required this.bitrateBps,
     required this.sampleRate,
+    required this.bitDepth,
+    required this.codec,
     required this.fileSize,
     required this.modifiedAt,
     required this.addedAt,
@@ -55,6 +56,12 @@ class SongInfoData {
   /// 平均码率（`文件大小 × 8 ÷ 时长`），不是解析器给的位率。
   final int? bitrateBps;
   final int? sampleRate;
+
+  /// 解码后的位深（16 / 24 …），仅无损格式有值。
+  final int? bitDepth;
+
+  /// 解析器给出的编码名（`ALAC` / `AAC-LC` / `PCM` …）；容器无法识别时为 null。
+  final String? codec;
   final int? fileSize;
   final DateTime? modifiedAt;
   final DateTime addedAt;
@@ -88,6 +95,8 @@ class SongInfoData {
         fallbackBps: song.bitrate,
       ),
       sampleRate: song.sampleRate,
+      bitDepth: song.bitDepth,
+      codec: _trimmed(song.codec),
       fileSize: song.fileSize,
       modifiedAt: _dateFromEpochMs(song.lastModifiedMs),
       addedAt: song.dateAdded,

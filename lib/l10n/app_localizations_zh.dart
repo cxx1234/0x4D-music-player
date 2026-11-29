@@ -850,6 +850,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get songInfoSampleRate => '采样率';
 
   @override
+  String get songInfoBitDepth => '位深';
+
+  @override
   String get songInfoDuration => '时长';
 
   @override

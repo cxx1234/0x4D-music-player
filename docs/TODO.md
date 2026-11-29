@@ -132,17 +132,19 @@
 - `flutter test`：498 通过；新增用例见 `test/m3u_test.dart`（导出/解析/路径）
   与 `test/m3u_match_test.dart`（分级优先级、唯一性、跨容器、多拷贝取舍、重复条目）
 
-## 5. 歌曲信息面板 — Phase 2（2026-11-19 登记，未实现）
+## 5. 歌曲信息面板 — Phase 2（2026-11-19 登记，进行中）
 
-本轮只读、只用库内已有字段（见 `docs/UI-Rules.md` §18）。以下都要等
+只读、不写标签（见 `docs/UI-Rules.md` §18）。剩下的都要等
 `audio_metadata_reader` fork 或 schema 变更：
 
-- **位深 / 声道 / 编码**：`AudioMetadata` 不暴露。fork 内部已解析 FLAC 的位深
-  （STREAMINFO 的 5 bit 字段）与 ALAC magic cookie `offset 9`，但被丢弃；`.m4a`
-  的 `alac` / `mp4a` sample entry 类型也没有暴露 → 现在只能显示 `M4A`。
-  改 fork 后需升 pin + **强制重扫**（已有行的 `bitrate` / `sampleRate` 来自旧解析器）。
+- ✅ **位深 / 编解码器**（2026-11-29 完成）：fork 的 `73ee191` 起
+  `AudioMetadata.codec` 给出真实编码名（`ALAC` / `AAC-LC` / `MP3` / `FLAC` /
+  `PCM` …，空串为未识别），`bitDepth` 仅无损格式有值；`songs.bit_depth` 与
+  `songs.codec`（schema v7）入库，信息面板有「位深」行，卡片技术行显示
+  `M4A (ALAC) | 96 kHz | 24 bit`。存量行需**强制重扫**才会回填。
+- **声道**：fork 已暴露 `channels`，但界面不显示，暂不入库（要加列时一起做）。
 - **音轨总数 / 碟总数 / 语言**：parser 有 `trackTotal` / `totalDisc` / `language`，
-  `songs` 表没存。加列要 schema v7，存量行需重扫回填；面板目前只显示 `3`，
+  `songs` 表没存。加列要 schema v8，存量行需重扫回填；面板目前只显示 `3`，
   回填后可在格式化层拼成 `3 / 12`。
 - **标签编辑**：fork 有 writer（ID3v2 / FLAC / MP4 / APE），但需要处理重扫、
   封面缓存失效、`FolderWatcherService` 回声与失败回滚。

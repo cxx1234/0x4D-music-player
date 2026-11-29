@@ -1,9 +1,16 @@
+import 'dart:io';
+
+import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:txvziwm/core/database/database.dart';
 
 void main() {
+  // 迁移用例要在同一 isolate 里先后开两个 AppDatabase（关掉再重开），
+  // 不与别的测试共享 QueryExecutor，drift 的重复实例告警在这里是误报。
+  driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+
   late AppDatabase db;
 
   setUp(() {
@@ -41,5 +48,28 @@ void main() {
       'ON songs(is_available, title_sort_key)',
     );
     expect(await indexNames('songs'), contains('idx_songs_avail_sort'));
+  });
+
+  test('v6 库升级到 v7 补上 songs.bit_depth / songs.codec 列', () async {
+    final dir = Directory.systemTemp.createTempSync('db_migration_test');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final file = File('${dir.path}/library.sqlite');
+
+    // 建到当前 schema，再退回 v6 的形状：没有 bit_depth、user_version = 6。
+    final fresh = AppDatabase(NativeDatabase(file));
+    await fresh.customSelect('SELECT 1').get();
+    await fresh.customStatement('ALTER TABLE songs DROP COLUMN bit_depth');
+    await fresh.customStatement('ALTER TABLE songs DROP COLUMN codec');
+    await fresh.customStatement('PRAGMA user_version = 6');
+    await fresh.close();
+
+    final upgraded = AppDatabase(NativeDatabase(file));
+    addTearDown(() => upgraded.close());
+
+    final columns = await upgraded
+        .customSelect('PRAGMA table_info(songs)')
+        .get()
+        .then((rows) => rows.map((r) => r.data['name'] as String).toSet());
+    expect(columns, containsAll(<String>['bit_depth', 'codec']));
   });
 }

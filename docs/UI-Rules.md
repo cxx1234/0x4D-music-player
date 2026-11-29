@@ -615,7 +615,14 @@
 - 数据一律由 `loadSongInfo(songId)`（`lib/features/song_info/song_info_loader.dart`）
   现取；专辑艺术家来自 `albums.album_artist`（歌曲行没有该字段）。
 - 码率口径：一律 `averageBitrateBps()`（`fileSize × 8 ÷ 时长`），不要直接展示
-  `songs.bitrate`（FLAC 是 PCM 位率，见 `docs/Pitfalls.md` C17）。
+  `songs.bitrate`（VBR MP3 只是单帧值，见 `docs/Pitfalls.md` C17）。单位一律
+  `kbps`（`formatBitrate()`），**不切 `Mbps`** —— 同一列单位统一，无损文件才
+  不会在 `1.04 Mbps` 与 `863 kbps` 之间跳档。
+- 技术字段：`采样率` / `位深` 各占一行，值为空整行隐藏；位深只有无损文件有值。
+  编解码器不单独占行，与容器合并成 `格式`：`M4A (ALAC)` / `M4A (AAC-LC)` /
+  `MP3 (FLAC)`（改名文件）/ `WAV (PCM)`。**只在编码名与扩展名不同时才拼**，
+  所以 `MP3`、`FLAC` 不会变成 `MP3 (MP3)`。规则与用例都在
+  `display_format.dart` 的 `formatFileType()`；卡片技术行走同一个函数。
 - Flutter 目前没有官方桌面多窗口 API；将来若换独立窗口（多 engine），把 DTO
   序列化传过去、复用 `SongInfoView` 即可，入口不用改。
 
