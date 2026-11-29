@@ -116,8 +116,26 @@
 
 - 组件：`lib/widgets/play_all_button.dart` —— 统一的**椭圆形文本按钮**（`FilledButton.icon` + `StadiumBorder`，▶ 播放全部）。
 - 位置：放在**详情块信息文本下方**（封面右侧那一列，文本之下）；详情块（`DetailHeader`）底部用**底边线**（`Border(bottom: outlineVariant)`，`elevation: 0`）分隔列表区（2026-08-25 起弃用 elevation 阴影，见 4.3）。
-- 已用：专辑详情、播放列表详情、我的收藏（爱心占位详情块）、歌手「歌曲」区块标题右侧（同一组件）。
+- 已用：专辑详情、播放列表详情、我的收藏（爱心占位详情块）—— 都在详情块内；歌手详情是**唯一例外**，按钮仍在「歌曲」区块标题右侧（2026-11-29）。
 - 空态禁用：播放列表详情 / 我的收藏在歌曲为空时传 `enabled: false`（`FilledButton` 原生禁用态），专辑/歌手因列表恒非空保持默认启用（2026-09-08）。
+- 歌手详情头部（2026-11-29，同日改为 hero）：**整页滚动**（`CustomScrollView`），第一个 sliver 是 `ArtistHero`：
+  - **高度三档**（`resolveArtistHeroLayout()`，唯一出处）：窗口高 `< 820` → 带高 **240**、`< 1080` → **260**、其余 **280**；**总高还要加上顶栏高度**（52），因为 body 延伸到了顶栏后面（`extendBodyBehindAppBar`）。窗口窄于 **720** 时名字字号从 45 降到 **36**，否则两行名字在左区会折成四行。
+  - **底片**：最新专辑封面模糊（`ImageFiltered` σ=48，先放大 1.2 倍再模糊，边缘才不透底色）+ 一层 `surface` scrim。模糊层**只覆盖 hero**（含顶栏那段），静态不随滚动变化；顶部 16px 再压一层轻渐变，让 macOS 红绿灯压在深色封面上仍看得见。
+  - **清晰封面**：贴右缘、`BoxFit.cover` **裁上下**；宽度 = `min(0.70w, 带高 × 1.5)`（不加这个上限，方形封面在 1440 窗口会被裁成中间 26% 的一条）。左缘用 `ShaderMask`（`BlendMode.dstIn`）羽化进底片，羽化带宽 = `min(0.10w, 封面宽/4)`。
+  - **名字**：`displayMedium`(45，窄窗口 36) + `w100` + `letterSpacing: -1`、最多 2 行、左缘 **26**、距底边 **24**（那条 1px 线），最大宽度止于羽化带之前。**长名字自动降档**：`resolveArtistHeroNameSize()` 按 `45 → 36 → 32 → 28 → 24 → 20` 逐档用 `TextPainter` 试排，第一个「两行放得下（宽度与可用高度都够）」的胜出；阶梯到底仍放不下才回到 `maxLines: 2` + 省略号。和详情块标题的规则一致：能缩字号就不靠省略号。
+  - **前景色自适应**（`resolveArtistHeroTint()`）：底片亮度定字色，候选只有主题 `onSurface` 与白色，取对比度高的那个；两者都不足 **4.5:1** 就按 `0.30 → 0.45 → 0.60 → 0.74` 加重 scrim 再试 —— 浅色界面 + 深色封面不会再出现"深字压深图"。封面平均色走 `averageCoverColor()`（16×16 小图解码 + 按路径缓存），没算完/没封面时用 `primaryContainer` 当基调。
+  - **无封面回退**：`Icons.album_rounded` 的 CD 图标，直径 = 带高 × 1.15，**圆心落在底边线上**（下半被裁），压在底片渐变（`scrim → primaryContainer`）上。
+  - **底部 1px 线**：`outlineVariant`，画在 CD/封面之上（CD 的半个圆就是被它截断的），与详情块底边线同一套语言。
+  - **顶栏**：一开始**透明**叠在 hero 上（`DetailTopBar.overlayForegroundColor` + `titleOpacity` 驱动），图标用 hero 的前景色；出标题时背景从透明淡到 `surface`、图标渐变回 `onSurface`。
+  - **顶栏标题阈值**：名字**开始被顶栏裁掉**时出现 —— `阈值 = hero 总高 − 实测名字高 − 24`；滚回 `阈值 − 8` 再撤掉，判定用 `shouldShowTopBarTitle()`（`threshold` / `hysteresis`），220ms 吸附淡入，动画期间不响应滚动。阈值来自 `GlobalKey` 实测，名字换成两行或系统字号变大时自动跟着变。
+  - 内容不足一屏时名字永远滚不出去 → 顶栏标题永不出现，也不存在折叠页那种来回切换。
+  - 专辑横向轨道两端各有一层 **32px 淡出**（`surface` → 透明、200ms `easeOut`、`IgnorePointer`），**只在那一侧真的还能滑时出现**（到端/不溢出就消失）；与队列上下边缘的淡出同一套。
+  - **「歌曲」标题吸顶**（2026-11-29）：滚到贴住顶栏后由 `Stack` 里的副本接住，歌曲行从它后面滑过 —— 副本 = 同一份 `_SectionHeader` + 同一套内边距（`_kSongsHeaderPadding` 16/8/16/8），切换瞬间与原行位置重合，看不出跳动；副本用 `surface` 铺底并在底部加一条 `outlineVariant` hairline（未吸附时不画线），按钮仍在副本里可点。粘住判定 = 原行相对滚动区顶边的位移 ≤ **顶栏高度**（body 延伸到顶栏后面，视口顶边就是窗口顶边），`GlobalKey` 实测、布局后补一帧再判。吸附瞬间副本从顶栏下方**滑入 8px / 150ms `easeOutCubic`**（`TweenAnimationBuilder`，被外层 `Material` 裁掉上半截），快速滚动时看不出硬切换；取消吸附不做反向动画（原行位置本来就是连续的）。为了吸附时能贴住顶栏，标题上内边距从 20 收到 8，差额（12）补在专辑轨道下方的间距里（16 → 28），展开态总间距仍是 36。
+- 副标题与信息行（2026-11-29）：副标题显示 `歌手 · 年份`（年份取 `albums.year`，为空则只显示歌手）；信息行显示 `N 首歌曲 · 总时长`。总时长由 `detailInfoLabel()` 统一汇总：求和 `songs.durationMs`、跳过空值、全空时只显示数量、不足 1 分钟按 1 分钟计；单位文案走 ARB（`durationMinutes` / `durationHours` / `durationHoursMinutes`）。专辑详情 / 播放列表详情 / 我的收藏三处一致。回归测试 `test/duration_format_test.dart`。
+- **详情块模糊底片**（2026-11-29）：`DetailHeader` / `CollapsibleDetailHeader` 新增 `backdropArt` —— 非空时展开态铺一层封面模糊底片（`BlurredCoverBackdrop`：σ=48 + `surface` @ **0.70** scrim，与歌手页 hero 共用同一组件）。**已启用：专辑详情**；播放列表 / 收藏 / 歌手传 null 即保持原样。底片放在展开层里（尺寸恒定，折叠时只被外层 `ClipRect` 切掉），模糊只栅格化一次，透明度随折叠进度收回，折叠行仍是干净的 `surface`。scrim 压到 0.70 是为了小字号（`bodyMedium` 信息行）在深浅封面上都够对比度。
+  - **专辑详情的顶栏也是透明的**（2026-11-29）：`extendBodyBehindAppBar: true` + `CollapsibleDetailHeader.topInset = 52`（展开高变成 **236 + 52**，折叠 **56 + 52**，折叠行仍然正好贴在顶栏下沿）。底片挂在 Material 的 `Stack` 里、高度固定为 `topInset + 展开高`（模糊只栅格化一次），折叠时由这个 `Stack` 裁掉下半、透明度随进度收回。顶栏背景用 `DetailTopBar.backgroundOpacity`（传折叠进度）从透明淡到 `surface`；这里不传 `overlayForegroundColor`，图标保持主题色 —— 底片已压过 scrim，不需要跟着封面换色。
+  - ⚠️ **飞行块的位置必须相对「内容盒」量**（`_boxKey` 那个 `SizedBox`），不能相对整块 Material：开了 `topInset` 后两者差一个顶栏高度，用 Material 当基准会把文本整体画低一截，直接压到「播放全部」上（2026-11-29 踩过）。
+- 详情块尺寸（2026-11-29）：**随窗口高度分三档**，唯一出处是 `resolveDetailHeaderLayout()` —— 窗口 `< 820` 封面 **170** / 垂直内边距 **22**（头高 214）、`< 1080` 封面 **180** / **28**（236）、`>= 1080` 封面 **210** / **32**（274）。水平内边距恒 **40**，封面↔文本列 **36**，文本列相对封面**垂直居中**。最小封面 170 高于一行 36px 标题的右列（~164）；两行时靠标题降档（26px）仍留在封面高度内。标题 `displaySmall` + `w100`（36px 极轻，最多 2 行；**要换行时自动降到 26px** —— 一行放得下才用 36，判定是一次 `TextPainter` 试排，不是猜字数），副标题 / 信息 `bodyMedium`。展开高度取 `max(分档高度, 实测内容高度)`，异常字号下只变高不裁切。封面走 `coverBuilder(size, radius)`，边长只在组件内解析，调用方不再手写数字。**封面叠 0.5px 淡描边**（`outlineVariant` @ 60%，画在 `foregroundDecoration` 上层）：亮色封面压在亮背景上时仍能看出边界；三个详情页共用，所以播放列表 2×2 拼图与收藏页占位块也有这条边。回归测试 `test/detail_header_layout_test.dart`。
 
 ### 4.3 卡片表面（CardSurface）— 弃用 Card elevation 阴影
 
@@ -126,6 +144,24 @@
 - **规范**：卡片一律用 `CardSurface`；**勿用 `Card(elevation:)`**（Material elevation 阴影在 Impeller macOS SDF 路径上开销高）。
 - 已覆盖：专辑/播放列表网格（`CoverCard`）、播放列表「我的收藏」卡、音乐库文件夹行；`DetailHeader` 用 `elevation: 0` + 底边线分隔。
 - 调参：改 `card_surface.dart` 一处即可（alpha / 偏移 / 底色）。
+
+### 4.4 可折叠详情块（CollapsibleDetailHeader）
+
+- 组件：`lib/widgets/detail_header.dart` 的 `CollapsibleDetailHeader`。
+- **两态吸附**：展开 = `resolveDetailHeaderLayout().height`（214 / 236 / 274，标题两行也不变，封面恒为最高元素）；折叠 = **56**。只在两端之间做 220ms 动画（进 `Curves.easeOutCubic`、出 `Curves.easeInCubic`），**不跟随滚动** —— 跟随滚动会停在半折的中间态，观感差。
+- **触发**：下方列表与头部共用同一个 `ScrollController`；`pixels > 12` 折叠，回到 `<= 0` 展开；动画进行中忽略滚动（否则头部高度变化引起的布局抖动会反复触发阈值）。
+  - ⚠️ **折叠还要求 `maxScrollExtent > 展开高 − 折叠高`**：折叠会让出 delta 的高度给列表，可滚动距离同步减少 delta。剩余距离不够时折叠会把列表变成"滚不动"，`pixels` 被夹回 0 → 立刻满足展开条件 → 表现为**吸上去又弹回来**。短列表因此保持展开（内容本来就没多少可滚，不值得折叠）。
+  - 回弹途中（`pixels > maxScrollExtent`）也不折叠。
+- **折叠行 = 一个飞行块 + 一个飞行按钮**，两者都从展开位置移到折叠位置，不是"在原地淡入"：
+  - 文本块（`歌手 · 年份` / `12 首歌曲 · 43 分钟`，两行都用 `bodyMedium`）从封面右侧（`40 + 封面 + 36`）飞到左缘 `40`，垂直居中于 56px；右缘止于 `宽 − kCollapsedRightPadding − 按钮宽 − 12`（`_kMetaButtonGap`），超长省略。
+  - 「播放全部」全程只有一个实例，从信息文本下方飞到右缘（`宽 − kCollapsedRightPadding(20) − 按钮宽`）；展开态用的是 `kHorizontalPadding`(40)，折叠行故意更靠外。
+  - 两端位置都靠**实测**：展开层保留同款文本/按钮作为不可见占位（`_metaKey` / `_buttonKey`，post-frame 测量一次），量到后由飞行块绘制。不手写位置常量，标题 1/2 行、字体缩放、按钮文案变宽都不会错位。
+  - 文本块**左对齐**（`Align`/`Positioned.left`），不要用 `Center` —— 那会把整块水平居中，折叠态看起来"飘在中间"。
+- **顶栏标题**：`DetailTopBar.titleOpacity`（`ValueListenable<double>`，默认 null = 恒显示）接折叠进度 —— 展开态顶栏不显示标题（大标题在下方），折叠后淡入；`ValueListenableBuilder` 只重建那一个 `Text`，整条栏不动。
+- **顶栏透明**：`backgroundOpacity`（背景淡入）+ `overlayForegroundColor`（透明态图标色，可空 = 主题默认）。两个都不传 = 现在的不透明行为；播放列表 / 收藏仍是不透明顶栏。
+- 已用：**专辑详情、播放列表详情、我的收藏**。歌手详情暂未接入（那边的头部方案另有安排）。
+- 播放列表 / 收藏没有歌手副标题，折叠行只剩 `N 首歌曲 · 总时长` 一行，同样垂直居中。
+- 回归测试：`test/detail_header_layout_test.dart`（展开 236 / 折叠 56 / 按钮贴右缘 / 中途不溢出 / 标题透明度）。
 
 ## 5. 二级页面待办
 
@@ -149,6 +185,9 @@
   标题/行首槽位/封面相对行中心居中，宽度 0.5px 内）。
 - 注意：`itemExtent` 是硬约束，超大字号（系统文字缩放）下行内容高于 72 时仍会被挤，
   属固定行高列表的固有取舍。
+- **多碟标头不画线**（2026-11-29）：`Disc N` 显示为全大写 `DISC N`，`labelMedium`
+  + 主色 + w700 + `letterSpacing: 1.2`，上间距 32、下 8。列表行本身无线，靠字体
+  对比（大写字标）而不是线条分组；试过的「第 2 张碟起加上方 hairline」观感偏表格，已弃用。
 
 ### 6.1 当前播放高亮（2026-09-18）
 
@@ -588,3 +627,45 @@
 
 **别踩过的坑**：上沿做过"向底色渐隐"（`ShaderMask` + `dstIn`）—— 下层列表会从页面里
 双重曝光出来，且每帧一个全屏 `saveLayer`，已改成叠一层渐变/细线。
+
+## 18. 歌曲信息面板（2026-11-19）
+
+### 入口
+
+- 所有歌曲菜单的**最后一项**「歌曲信息」：音乐库 / 专辑详情 / 歌手详情 / 我的收藏 /
+  播放列表详情、队列右键菜单、正在播放信息卡的「更多」。
+- 入口签名一律 `showSongInfoDialog(context, songId)`：**只传 id**，不传 `Song` 实体。
+
+### 形态
+
+- 模态对话框，宽度上限 560，高度上限为屏幕高度的 80%，内容区独立滚动。
+- `Dialog(elevation: 0)` + `outlineVariant` 边线 + `surfaceContainerLow` 底色：
+  不引入 Material 阴影（与 §4.3 同一条 Impeller 约束）。
+- 头部：封面 72 + 标题（最多 2 行）+ 歌手 · 专辑；`isAvailable = 0` 时在头部
+  下方加一条 `errorContainer` 警告条。
+- 三段：文件 / 标签 / 播放。**值为空的行整行隐藏**，不显示 "—" 或空占位。
+- 文件路径可选中（`SelectableText`），右侧复制按钮；复制后 1.5s 内图标变勾。
+  不用 HUD 做回显：HUD 是全局 overlay，会被对话框盖住。
+
+### 架构约束（为将来迁移独立窗口留路）
+
+- `SongInfoView` 是**纯展示层**：只吃 `SongInfoData`（扁平 DTO）+ `onClose`，
+  不 import `ServiceLocator`、不查数据库、不从 `BuildContext` 取业务数据。
+- 数据一律由 `loadSongInfo(songId)`（`lib/features/song_info/song_info_loader.dart`）
+  现取；专辑艺术家来自 `albums.album_artist`（歌曲行没有该字段）。
+- 码率口径：一律 `averageBitrateBps()`（`fileSize × 8 ÷ 时长`），不要直接展示
+  `songs.bitrate`（VBR MP3 只是单帧值，见 `docs/Pitfalls.md` C17）。单位一律
+  `kbps`（`formatBitrate()`），**不切 `Mbps`** —— 同一列单位统一，无损文件才
+  不会在 `1.04 Mbps` 与 `863 kbps` 之间跳档。
+- 技术字段：`采样率` / `位深` 各占一行，值为空整行隐藏；位深只有无损文件有值。
+  编解码器不单独占行，与容器合并成 `格式`：`M4A (ALAC)` / `M4A (AAC-LC)` /
+  `MP3 (FLAC)`（改名文件）/ `WAV (PCM)`。**只在编码名与扩展名不同时才拼**，
+  所以 `MP3`、`FLAC` 不会变成 `MP3 (MP3)`。规则与用例都在
+  `display_format.dart` 的 `formatFileType()`；卡片技术行走同一个函数。
+- Flutter 目前没有官方桌面多窗口 API；将来若换独立窗口（多 engine），把 DTO
+  序列化传过去、复用 `SongInfoView` 即可，入口不用改。
+
+### i18n 与格式化
+
+- 文案全部走 `songInfo*` 键；格式化函数在 `lib/core/utils/display_format.dart`
+  （单位保留拉丁字母；日期用 `MaterialLocalizations.formatMediumDate`）。

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:file_picker/file_picker.dart';
 import 'package:drift/drift.dart' hide Column;
 import 'package:flutter/material.dart';
@@ -5,12 +7,14 @@ import 'package:flutter/material.dart';
 import '../../core/constants/motion.dart';
 import '../../core/database/database.dart';
 import '../../core/services/service_locator.dart';
+import '../../core/utils/duration_format.dart';
+import '../../core/utils/logger.dart';
 import '../../widgets/cached_album_art.dart';
 import '../../l10n/l10n.dart';
 import '../../widgets/detail_header.dart';
 import '../../widgets/detail_top_bar.dart';
-import '../../widgets/play_all_button.dart';
 import '../../widgets/song_tile.dart';
+import '../song_info/song_info_dialog.dart';
 import 'add_songs_sheet.dart';
 import 'playlist_cover.dart';
 import 'playlist_io.dart';
@@ -31,21 +35,46 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
   bool _reorderMode = false;
   late String _name = widget.playlist.name;
 
+  StreamSubscription<List<Song>>? _songsSub;
+
+  /// 歌曲列表与可折叠详情块共用：滚过阈值即折叠详情块。
+  final _scroll = ScrollController();
+
+  /// 折叠进度：0 = 展开（顶栏不显示标题），1 = 折叠。
+  final _titleOpacity = ValueNotifier<double>(0);
+
   @override
   void initState() {
     super.initState();
-    _load();
+    // 实时查询：增删歌、拖动排序、外部文件变化后列表自动更新。
+    _songsSub = ServiceLocator.songRepo
+        .watchSongsInPlaylist(widget.playlist.id)
+        .listen(_applySongs, onError: _onSongsError);
   }
 
-  Future<void> _load() async {
-    final songs = await ServiceLocator.songRepo.getSongsInPlaylist(
-      widget.playlist.id,
-    );
+  void _applySongs(List<Song> songs) {
     if (!mounted) return;
     setState(() {
       _songs = songs;
       _loading = false;
     });
+  }
+
+  void _onSongsError(Object error, StackTrace stackTrace) {
+    AppLogger.error(
+      'DB',
+      'Playlist detail live query failed',
+      error,
+      stackTrace,
+    );
+  }
+
+  @override
+  void dispose() {
+    _songsSub?.cancel();
+    _scroll.dispose();
+    _titleOpacity.dispose();
+    super.dispose();
   }
 
   void _playAll() {
@@ -73,16 +102,12 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
       for (final s in ordered) s.id,
     ]);
     if (!mounted) return;
-    // 名称排序后退出手动排序模式，列表按新顺序呈现。
+    // 名称排序后退出手动排序模式，列表按新顺序呈现（新顺序由实时查询驱动）。
     if (_reorderMode) setState(() => _reorderMode = false);
-    await _load();
   }
 
   Future<void> _addSongs() async {
-    final added = await showAddSongsSheet(context, widget.playlist.id);
-    if (added != null && added > 0) {
-      await _load();
-    }
+    await showAddSongsSheet(context, widget.playlist.id);
   }
 
   Future<void> _exportM3u() async {
@@ -177,7 +202,6 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
       widget.playlist.id,
       song.id,
     );
-    await _load();
   }
 
   Future<void> _onReorder(int oldIndex, int newIndex) async {
@@ -187,7 +211,6 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
       oldIndex,
       newIndex,
     );
-    await _load();
   }
 
   void _toggleReorderMode() {
@@ -202,6 +225,7 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
     return Scaffold(
       appBar: DetailTopBar(
         title: _name,
+        titleOpacity: _titleOpacity,
         actions: [
           IconButton(
             icon: Icon(_reorderMode ? Icons.check : Icons.reorder_rounded),
@@ -253,20 +277,20 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
         builder: (context, _) {
           return Column(
             children: [
-              // 头部（底部 Material 阴影分隔列表区）
-              DetailHeader(
-                cover: PlaylistCover(
+              // 可折叠详情块：滚动后吸附成一行「歌名 / 数量 · 总时长 + 播放全部」。
+              CollapsibleDetailHeader(
+                scrollController: _scroll,
+                progress: _titleOpacity,
+                coverBuilder: (size, radius) => PlaylistCover(
                   playlistId: widget.playlist.id,
-                  size: 140,
-                  borderRadius: 12,
+                  size: size,
+                  borderRadius: radius,
                   revision: _songs.length,
                 ),
                 title: _name,
-                info: context.l10n.albumSongCount(_songs.length),
-                action: PlayAllButton(
-                  onPlayAll: _playAll,
-                  enabled: _songs.isNotEmpty,
-                ),
+                info: detailInfoLabel(context.l10n, _songs),
+                onPlayAll: _playAll,
+                playAllEnabled: _songs.isNotEmpty,
               ),
               if (_loading)
                 const Expanded(
@@ -316,6 +340,7 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
   Widget _buildSongListView(ThemeData theme) {
     final list = _reorderMode
         ? ReorderableListView.builder(
+            scrollController: _scroll,
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
             buildDefaultDragHandles: false,
             onReorderItem: _onReorder,
@@ -323,6 +348,7 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
             itemBuilder: (context, index) => _songRow(theme, index),
           )
         : ListView.builder(
+            controller: _scroll,
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
             itemCount: _songs.length,
             itemBuilder: (context, index) => _songRow(theme, index),
@@ -410,12 +436,15 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
           value: 'remove',
           child: Text(context.l10n.playlistRemoveFrom),
         ),
+        PopupMenuItem(value: 'info', child: Text(context.l10n.songInfoTitle)),
       ],
-      onMenuSelected: (song, value) {
+      onMenuSelected: (song, value) async {
         if (value == 'play') {
           ServiceLocator.player.playFromList(_songs, startIndex: index);
         } else if (value == 'remove') {
           _removeSong(song);
+        } else if (value == 'info') {
+          await showSongInfoDialog(context, song.id);
         }
       },
     );

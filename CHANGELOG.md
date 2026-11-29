@@ -7,6 +7,248 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.3] - 2026-11-29
+
+### Changed
+- The artist page opens with a hero banner instead of a bare name: the newest
+  album cover sits against the right edge with its left edge feathered into a
+  blurred copy of itself, and the name draws over that tinted backdrop. The band
+  is 240/260/280 tall by window height and the hero also covers the app bar, so
+  the bar starts fully transparent and fades a surface background in together
+  with the title. The name colour is picked between the theme's `onSurface` and
+  white by measured contrast, escalating the scrim until it clears 4.5:1, so a
+  dark cover under a light theme no longer leaves dark text on a dark image.
+  The cover is capped at `min(0.70w, band x 1.5)` wide - uncapped, a square
+  cover in a 1440px window keeps only the middle 26% of its height. Artists
+  without art get half a CD standing behind the 1px `outlineVariant` line that
+  closes the band. The app bar title now appears when the name starts to be
+  clipped by the bar (threshold = hero height - name height - 24) rather than at
+  a fraction of a name block, and the sticky Songs row moved down by the bar
+  height because the body now extends behind it.
+- The album detail header paints the album cover blurred behind its expanded
+  block, the same backdrop the artist hero uses, so the two detail pages read as
+  one family. The blur sits in the expanded layer rather than the animating box,
+  so it rasterises once and is only clipped away as the header folds; its opacity
+  follows the fold progress, leaving the collapsed row on plain surface. A 0.70
+  surface scrim keeps the small `bodyMedium` rows readable over both light and
+  dark covers, so the text colours stay on theme. The album page also extends its
+  body behind the app bar, so the bar starts transparent over that backdrop and
+  fades its surface background in as the header folds; the header takes a
+  `topInset` of the bar height and the backdrop reaches up through it, which
+  keeps the collapsed row flush under the bar.
+- Detail header titles grew to `displaySmall` at `w100` (36px ultralight) so the
+  album, playlist and favourites headers match the artist hero, and they drop to
+  26px when the name needs a second line. The drop is measured with one
+  `TextPainter` pass, not guessed: at 36px two lines are 88px tall, taller than
+  the smallest tier's cover (170), which used to push the play-all button out of
+  the header box and let it overlap the info row. The header also takes its
+  expanded height as `max(tier height, measured content height)`, so an unusual
+  text scale can still grow it instead of clipping.
+- Long artist names shrink instead of being cut at the ellipsis. The hero name
+  walks a `45 -> 36 -> 32 -> 28 -> 24 -> 20` ladder with one `TextPainter`
+  layout per step and keeps the first size whose two lines fit both the column
+  width and the band height; only a name that still does not fit at 20px falls
+  back to `maxLines: 2` with an ellipsis. Same rule as the detail header titles,
+  so both pages behave alike.
+
+## [0.5.2] - 2026-11-29
+
+### Added
+- Detail headers spell out the total playing time next to the song count
+  (`12 首歌曲 · 43 分钟` / `12 songs · 43 minutes`), and the album header appends
+  the release year to the artist line (`Artist · 2019`). The total sums
+  `songs.durationMs`, ignores tracks whose duration is unknown, keeps the bare
+  count when none is known, and rounds up to one minute rather than showing
+  zero. Unit text is localised through `durationMinutes` / `durationHours` /
+  `durationHoursMinutes`, and the year stays hidden when `albums.year` is empty
+  (the scanner fills it from the first track that carries one).
+
+### Changed
+- Album, playlist and favourites details collapse their header while scrolling.
+  Past 12px the header animates in 220ms from the full block - cover, big title,
+  meta line and play-all underneath - into a 56px row with the meta text stacked
+  on the left and play-all on the right. The text block and the play button are
+  single instances that glide from their old spots into the row; both targets
+  come from a one-off measurement of the expanded layout, so a wrapped title, a
+  scaled font or a longer button label cannot push them off. The app bar title
+  fades in because the big title is gone. Only the two ends exist (expand at the
+  very top, collapse past the threshold), so it never rests half-collapsed.
+  Playlists and favourites have no artist line, so their collapsed row shows the
+  count and duration on one line. Collapsing hands the header's height to the
+  list, which shrinks its scrollable range by the same amount, so a short list
+  would hit the end, get clamped back to zero and immediately expand again
+  (collapse, bounce, repeat). Such lists now keep the expanded header - there is
+  nothing worth collapsing for - and an overscroll bounce never triggers a fold.
+  Settings pages are unchanged for now.
+- The artist detail page scrolls as one page, opening with the artist name alone
+  (45px ultralight); album and song counts moved back into their section titles
+  (`Albums (3)` / `Songs (12)`) and play-all stays on the Songs header where it
+  was. The app bar title fades in over 220ms once the name block is halfway
+  scrolled out and fades back near the top, with the threshold measured from the
+  name block so a two-line name or a larger text scale still flips at the right
+  point, plus hysteresis so it cannot flicker. The album rail fades out at an
+  edge while there is still more to scroll that way, which also tells short rails
+  apart from ones that can be swiped.
+- The Songs section title on the artist page sticks below the app bar while the
+  list scrolls under it, so the play-all button stays reachable in long lists.
+  The stuck row is a copy in a `Stack`, sharing the same padding as the row in
+  the scroll view, so it lines up exactly at the switch. It paints an opaque
+  surface with an `outlineVariant` hairline (only while stuck) and is measured
+  after layout, so the switch never jumps. It slides in from under the app bar
+  by 8px over 150ms so the snap is invisible during a fast fling. The title's top
+  padding dropped from 20 to 8 to sit against the app bar; the missing 12px moved
+  into the album rail spacer, keeping the expanded spacing at 36.
+- Detail headers outline the cover with a 0.5px hairline in `outlineVariant` at
+  60% alpha. A cover whose dominant colour matches the surface had no edge at
+  all, so the artwork dissolved into the background; the line is painted above
+  the image (`foregroundDecoration`), so it holds on both light and dark covers.
+  The three detail pages share the widget, so playlist mosaics and the favourites
+  placeholder get the same edge.
+- Multi-disc albums turn their `Disc N` label into an eyebrow: uppercase, primary
+  colour, bold and letter-spaced, with no rule above it. Song rows have never had
+  dividers, so a line at each disc boundary read as a table border; the type
+  contrast carries the grouping on its own. The line variant was tried first and
+  dropped.
+- Album and playlist cards are larger and sit further apart. The cover grid aimed
+  at 200 logical pixels per column with 12px gutters, so at common window widths
+  each card came out 164-168 across and the artwork read as a thumbnail next to
+  the row-based screens. It now aims at 260 with 16px gutters: 6 columns and
+  ~221-wide cards at a 1440px window, still clamped to 2-8 columns, and the
+  cached-cover decode width stays a match.
+- The detail header above album, playlist and favourites track lists now scales
+  with the window. A fixed 140px cover left too much empty space in tall windows
+  and took a fifth of the list in short ones, so `resolveDetailHeaderLayout()`
+  picks one of three tiers by window height: 170 with 22px vertical padding
+  below 820, 180 with 28 up to 1080, and 210 with 32 above. The title moves up
+  the type scale (`titleLarge` to `headlineSmall`) and the text column centres
+  against the cover. The cover is built through `coverBuilder(size, radius)`, so
+  the header owns the only copy of the size and the three call sites cannot
+  drift from it.
+
+## [0.5.1] - 2026-11-29
+
+### Added
+- Playlists can now be carried between devices. An exported `.m3u8` is a list of
+  absolute paths, and import matched them with a single exact `file_path` lookup,
+  so any difference in the music root - another user, another mount point, a
+  renamed folder - left every entry unmatched. Import now matches in tiers and
+  only accepts a tier when the candidate is unique: exact path; then a normalised
+  path (case-insensitive on macOS and Windows, with `~` and `file://` expanded);
+  then album folder plus file name with the extension ignored; then the metadata
+  fingerprint. Each tier falls through to the next instead of guessing, and
+  entries that stay ambiguous are reported as unmatched.
+- The same song can sit in a different container on each device (`.m4a` or mp3 on
+  the phone side, `.flac` at home). Path, extension, size and bitrate all differ
+  there, so matching ends at a fingerprint: the `#EXTINF` text compared
+  case- and punctuation-insensitively against `artist - title`, durations within
+  ±1 s with ±3 s as a fallback, and the album used to break ties. Exports now
+  write `#EXTINF:<secs>,Artist - Title` plus `#EXTART` / `#EXTALB` instead of the
+  title alone, and the parser keeps those lines, which gives the fingerprint
+  enough to work with.
+- When one logical song exists locally as several copies, a deterministic rule
+  picks one (lossless first, then the lowest id), so importing the same file
+  twice yields the same playlist.
+- The import sheet reports how many entries were matched by metadata rather than
+  by path, so "12 of 20 songs" no longer goes unexplained.
+- The song info panel has a `Bit depth` row, and the now-playing info card's
+  technical line reads `M4A (ALAC) | 96 kHz | 24 bit`. The depth comes from FLAC's
+  `STREAMINFO` block or ALAC's magic cookie. The codec now comes from the parser
+  rather than the file extension, so `ALAC`, `AAC-LC`, `HE-AAC`, `Opus`, `PCM`
+  and friends are shown too; it is only appended when it adds something, so
+  `MP3` and `FLAC` files are not labelled `MP3 (MP3)`. Lossy files have no bit
+  depth, so that part stays hidden. `songs.bit_depth` and `songs.codec` are added
+  by schema v7, and existing rows keep them empty until a force rescan re-parses
+  them
+
+### Changed
+- The song info panel shows every bitrate in `kbps`, including lossless files that
+  used to switch to `1.04 Mbps` at the one-megabit mark. One unit per column keeps
+  the values comparable at a glance, and a rounded `kbps` figure is precise enough
+  to tell bitrate tiers apart.
+- The library paints before the quick sync instead of after it. That sync's
+  synchronous part measured 35-158 ms on a real library and competed with the
+  first frame on launch. The song list already comes from a live query, so the
+  first screen is notified before the work starts and the sync now runs once the
+  frame is done (guarded by `isDisposed`, since the view model can go away while
+  that frame is pending).
+- Lyrics are parsed on a background isolate now. The detection regexes, the
+  bilingual split and the per-line parse all ran synchronously and held the UI
+  isolate for tens of milliseconds right as the player page opened, which showed
+  up as a visible gap before its first frame. A result that arrives after the
+  song changed is discarded, and an environment that refuses isolates falls back
+  to parsing inline, so lyrics never go missing.
+- Import reads the library once and builds in-memory indexes instead of issuing
+  one `SELECT` per entry, which matters for long playlists on large libraries.
+- The pinned `audio_metadata_reader` fork moves to `3ff5d5e` on its `app` branch.
+  It merges the two upstream commits made after 1.8.1 (Ogg/Opus duration read from
+  the stream tail instead of a full page walk; MP4 metadata kept when a tagger
+  appended non-box bytes after the last box) and adds fork-only work: a `codec`
+  name for every container, `bitDepth` and `channels` for FLAC and ALAC, the
+  decoded channel layout from AAC's `esds`, and a real average bitrate for FLAC
+  and MP4 taken from the audio frames or the `stsz` sample table instead of
+  `bitDepth × sampleRate`. `albumArtist` and embedded lyrics are unchanged
+
+### Fixed
+- Repeat-one stopped updating the interface after the first pass. The native
+  loop kept the audio playing, but `audioplayers` marks its own player as
+  `completed` on every lap and stops the position updater, so the progress bar
+  and the lyrics froze while the sound went on. The play/pause button also
+  stopped reacting: it shows the play *intent*, while the UI only rebuilt on the
+  engine's state, which had already gone false. Single-track repeat now lives in
+  `PlayerService` (seek to zero, then play) and the engine no longer loops, so
+  the position stream and the player state are restored through the normal
+  entry points. Repeat is therefore identical across engines, and `AudioEngine`
+  lost its `setLoopSingle` capability. The player UI now also rebuilds whenever
+  the play intent changes, not only when the engine state does.
+- Importing a playlist could silently add songs whose files were deleted. The
+  per-entry lookup ignored `is_available`, so a stale row matched and was
+  inserted, while the playlist view - which filters on `is_available = 1` - kept
+  it hidden. Matching now runs against available songs only.
+- MP3 files tagged only with APEv2 lost their bitrate, sample rate and duration.
+  APEv2 is a tag, not a container: the parser checked for it before the MP3
+  detector, so such a file was handed to the tag-only APE reader and its audio
+  properties came back empty. Container signatures are now checked first and
+  MPEG audio always goes to the MP3 parser, which merges a trailing APEv2 tag
+  itself. The same fix stops a WAV or MP4 that ends with an ID3v1/APEv2 trailer
+  from being misdetected. Existing rows recover these values on a force rescan
+- Duplicate entries inside an `.m3u8` inflated the reported import count, because
+  the insert step skips songs already in the target playlist. They are now
+  de-duplicated before counting and reported separately from unmatched entries.
+
+## [0.5.0] - 2026-11-19
+
+### Added
+- Every song menu - the library, album, artist, playlist and favorites lists, the
+  queue's context menu and the now-playing card - now ends with "Song Info". It
+  opens a read-only dialog with the file details (format, average bitrate, sample
+  rate, duration, size, modified/added dates and the full path, selectable and
+  copyable), the tags (title, artist, album, album artist, year, genre, track and
+  disc number, lyrics source) and playback statistics (play count, favourite).
+  Empty values hide their row instead of showing a placeholder, and a file the
+  scanner has marked unavailable gets a warning banner.
+- The bitrate shown is the file's average (`size × 8 ÷ duration`), not the
+  parser's `bitrate` field: for FLAC that field is the PCM bit depth × sample
+  rate (always 705.6 kbps at 16-bit/44.1 kHz), which would misreport the file by
+  up to 40%. See `docs/Pitfalls.md` C17.
+- The dialog is only a shell around a pure `SongInfoView` fed by a flat
+  `SongInfoData` snapshot, and entries pass a song id rather than a `Song`
+  object, so the panel can later move into its own window without touching the
+  data layer (`docs/UI-Rules.md` §18).
+- Not covered yet, because the metadata reader does not expose them: bit depth,
+  channel count, and ALAC vs AAC for `.m4a` (shown as `M4A`); track/disc totals
+  and the language tag are parsed but not stored. Tracked in `docs/TODO.md` §5.
+
+### Changed
+- Library screens now keep themselves up to date. The album grid, artist list,
+  playlist list, the album/artist/playlist detail pages and 我的收藏 subscribe to
+  drift `watch*` queries instead of re-querying on tab switches or folder-watcher
+  events, so an open page reflects new or removed files, tag edits, playlist
+  changes and favourite toggles as soon as the write lands. This fixes detail
+  pages that stayed stale until they were closed and reopened. Subscriptions are
+  owned by `PageViewModel.trackStream` (cancelled on dispose), the playback queue
+  is still pruned against the live song list, and the `active` flag that used to
+  force a reload when switching tabs is gone from the browse pages.
+
 ## [0.4.2] - 2026-11-13
 
 ### Added

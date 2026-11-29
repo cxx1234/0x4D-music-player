@@ -19,6 +19,12 @@ class Songs extends Table {
   TextColumn get genre => text().nullable()();
   IntColumn get bitrate => integer().nullable()();
   IntColumn get sampleRate => integer().nullable()();
+
+  /// 解码后的位深（16 / 24 …），仅无损格式有值；有损格式为 null。
+  IntColumn get bitDepth => integer().nullable()();
+
+  /// 解析器给出的编码名（`ALAC` / `AAC-LC` / `MP3` / `PCM` …），空串不入库。
+  TextColumn get codec => text().nullable()();
   TextColumn get albumArtFilePath => text().nullable()();
   TextColumn get lyricsFilePath => text().nullable()();
   IntColumn get hasEmbeddedArt => integer().withDefault(const Constant(0))();

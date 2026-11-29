@@ -673,6 +673,45 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String durationMinutes(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count minutes',
+      one: '1 minute',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String durationHours(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count hours',
+      one: '1 hour',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String durationHoursMinutes(int hours, int minutes) {
+    String _temp0 = intl.Intl.pluralLogic(
+      hours,
+      locale: localeName,
+      other: '$hours hours',
+      one: '1 hour',
+    );
+    String _temp1 = intl.Intl.pluralLogic(
+      minutes,
+      locale: localeName,
+      other: '$minutes minutes',
+      one: '1 minute',
+    );
+    return '$_temp0 $_temp1';
+  }
+
+  @override
   String artistCount(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
@@ -882,6 +921,100 @@ class AppLocalizationsEn extends AppLocalizations {
   String get songAddedQueue => 'Added to the queue';
 
   @override
+  String get songInfoTitle => 'Song Info';
+
+  @override
+  String get songInfoFileSection => 'File';
+
+  @override
+  String get songInfoTagSection => 'Tags';
+
+  @override
+  String get songInfoPlaybackSection => 'Playback';
+
+  @override
+  String get songInfoFormat => 'Format';
+
+  @override
+  String get songInfoBitrate => 'Average bitrate';
+
+  @override
+  String get songInfoSampleRate => 'Sample rate';
+
+  @override
+  String get songInfoBitDepth => 'Bit depth';
+
+  @override
+  String get songInfoDuration => 'Duration';
+
+  @override
+  String get songInfoFileSize => 'File size';
+
+  @override
+  String get songInfoModifiedAt => 'Modified';
+
+  @override
+  String get songInfoAddedAt => 'Added';
+
+  @override
+  String get songInfoPath => 'Path';
+
+  @override
+  String get songInfoTagTitle => 'Title';
+
+  @override
+  String get songInfoArtist => 'Artist';
+
+  @override
+  String get songInfoAlbum => 'Album';
+
+  @override
+  String get songInfoAlbumArtist => 'Album artist';
+
+  @override
+  String get songInfoYear => 'Year';
+
+  @override
+  String get songInfoGenre => 'Genre';
+
+  @override
+  String get songInfoTrackNumber => 'Track';
+
+  @override
+  String get songInfoDiscNumber => 'Disc';
+
+  @override
+  String get songInfoEmbeddedLyrics => 'Embedded lyrics';
+
+  @override
+  String get songInfoLyricsFile => 'Lyrics file';
+
+  @override
+  String get songInfoPlayCount => 'Play count';
+
+  @override
+  String get songInfoFavorite => 'Favorite';
+
+  @override
+  String get songInfoYes => 'Yes';
+
+  @override
+  String get songInfoNo => 'No';
+
+  @override
+  String get songInfoUnavailable =>
+      'This file is no longer available; it may have been moved or deleted outside the library.';
+
+  @override
+  String get songInfoCopyPath => 'Copy path';
+
+  @override
+  String get songInfoCopied => 'Copied';
+
+  @override
+  String get songInfoClose => 'Close';
+
+  @override
   String playlistCount(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
@@ -934,6 +1067,17 @@ class AppLocalizationsEn extends AppLocalizations {
       locale: localeName,
       other: 'Import $count songs',
       one: 'Import 1 song',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String playlistImportMatchedByMetadata(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count matched by metadata (path differs)',
+      one: '1 matched by metadata (path differs)',
     );
     return '$_temp0';
   }

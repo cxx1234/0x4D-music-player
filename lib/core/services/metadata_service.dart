@@ -261,6 +261,8 @@ ScannedSong _parseSync(String filePath) {
     genre: meta.genres.isEmpty ? null : meta.genres.first,
     bitrate: meta.bitrate,
     sampleRate: meta.sampleRate,
+    bitDepth: meta.bitDepth,
+    codec: _nullIfEmpty(meta.codec),
     mimeType: mimeTypeForPath(filePath) ?? 'audio/unknown',
     pictureBytes: pic?.bytes,
     pictureMimeType: pic?.mimetype,

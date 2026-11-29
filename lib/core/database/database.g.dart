@@ -203,6 +203,26 @@ class $SongsTable extends Songs with TableInfo<$SongsTable, Song> {
     type: DriftSqlType.int,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _bitDepthMeta = const VerificationMeta(
+    'bitDepth',
+  );
+  @override
+  late final GeneratedColumn<int> bitDepth = GeneratedColumn<int>(
+    'bit_depth',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _codecMeta = const VerificationMeta('codec');
+  @override
+  late final GeneratedColumn<String> codec = GeneratedColumn<String>(
+    'codec',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _albumArtFilePathMeta = const VerificationMeta(
     'albumArtFilePath',
   );
@@ -327,6 +347,8 @@ class $SongsTable extends Songs with TableInfo<$SongsTable, Song> {
     genre,
     bitrate,
     sampleRate,
+    bitDepth,
+    codec,
     albumArtFilePath,
     lyricsFilePath,
     hasEmbeddedArt,
@@ -464,6 +486,18 @@ class $SongsTable extends Songs with TableInfo<$SongsTable, Song> {
       context.handle(
         _sampleRateMeta,
         sampleRate.isAcceptableOrUnknown(data['sample_rate']!, _sampleRateMeta),
+      );
+    }
+    if (data.containsKey('bit_depth')) {
+      context.handle(
+        _bitDepthMeta,
+        bitDepth.isAcceptableOrUnknown(data['bit_depth']!, _bitDepthMeta),
+      );
+    }
+    if (data.containsKey('codec')) {
+      context.handle(
+        _codecMeta,
+        codec.isAcceptableOrUnknown(data['codec']!, _codecMeta),
       );
     }
     if (data.containsKey('album_art_file_path')) {
@@ -621,6 +655,14 @@ class $SongsTable extends Songs with TableInfo<$SongsTable, Song> {
         DriftSqlType.int,
         data['${effectivePrefix}sample_rate'],
       ),
+      bitDepth: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}bit_depth'],
+      ),
+      codec: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}codec'],
+      ),
       albumArtFilePath: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}album_art_file_path'],
@@ -685,6 +727,12 @@ class Song extends DataClass implements Insertable<Song> {
   final String? genre;
   final int? bitrate;
   final int? sampleRate;
+
+  /// 解码后的位深（16 / 24 …），仅无损格式有值；有损格式为 null。
+  final int? bitDepth;
+
+  /// 解析器给出的编码名（`ALAC` / `AAC-LC` / `MP3` / `PCM` …），空串不入库。
+  final String? codec;
   final String? albumArtFilePath;
   final String? lyricsFilePath;
   final int hasEmbeddedArt;
@@ -715,6 +763,8 @@ class Song extends DataClass implements Insertable<Song> {
     this.genre,
     this.bitrate,
     this.sampleRate,
+    this.bitDepth,
+    this.codec,
     this.albumArtFilePath,
     this.lyricsFilePath,
     required this.hasEmbeddedArt,
@@ -773,6 +823,12 @@ class Song extends DataClass implements Insertable<Song> {
     }
     if (!nullToAbsent || sampleRate != null) {
       map['sample_rate'] = Variable<int>(sampleRate);
+    }
+    if (!nullToAbsent || bitDepth != null) {
+      map['bit_depth'] = Variable<int>(bitDepth);
+    }
+    if (!nullToAbsent || codec != null) {
+      map['codec'] = Variable<String>(codec);
     }
     if (!nullToAbsent || albumArtFilePath != null) {
       map['album_art_file_path'] = Variable<String>(albumArtFilePath);
@@ -838,6 +894,12 @@ class Song extends DataClass implements Insertable<Song> {
       sampleRate: sampleRate == null && nullToAbsent
           ? const Value.absent()
           : Value(sampleRate),
+      bitDepth: bitDepth == null && nullToAbsent
+          ? const Value.absent()
+          : Value(bitDepth),
+      codec: codec == null && nullToAbsent
+          ? const Value.absent()
+          : Value(codec),
       albumArtFilePath: albumArtFilePath == null && nullToAbsent
           ? const Value.absent()
           : Value(albumArtFilePath),
@@ -880,6 +942,8 @@ class Song extends DataClass implements Insertable<Song> {
       genre: serializer.fromJson<String?>(json['genre']),
       bitrate: serializer.fromJson<int?>(json['bitrate']),
       sampleRate: serializer.fromJson<int?>(json['sampleRate']),
+      bitDepth: serializer.fromJson<int?>(json['bitDepth']),
+      codec: serializer.fromJson<String?>(json['codec']),
       albumArtFilePath: serializer.fromJson<String?>(json['albumArtFilePath']),
       lyricsFilePath: serializer.fromJson<String?>(json['lyricsFilePath']),
       hasEmbeddedArt: serializer.fromJson<int>(json['hasEmbeddedArt']),
@@ -913,6 +977,8 @@ class Song extends DataClass implements Insertable<Song> {
       'genre': serializer.toJson<String?>(genre),
       'bitrate': serializer.toJson<int?>(bitrate),
       'sampleRate': serializer.toJson<int?>(sampleRate),
+      'bitDepth': serializer.toJson<int?>(bitDepth),
+      'codec': serializer.toJson<String?>(codec),
       'albumArtFilePath': serializer.toJson<String?>(albumArtFilePath),
       'lyricsFilePath': serializer.toJson<String?>(lyricsFilePath),
       'hasEmbeddedArt': serializer.toJson<int>(hasEmbeddedArt),
@@ -944,6 +1010,8 @@ class Song extends DataClass implements Insertable<Song> {
     Value<String?> genre = const Value.absent(),
     Value<int?> bitrate = const Value.absent(),
     Value<int?> sampleRate = const Value.absent(),
+    Value<int?> bitDepth = const Value.absent(),
+    Value<String?> codec = const Value.absent(),
     Value<String?> albumArtFilePath = const Value.absent(),
     Value<String?> lyricsFilePath = const Value.absent(),
     int? hasEmbeddedArt,
@@ -974,6 +1042,8 @@ class Song extends DataClass implements Insertable<Song> {
     genre: genre.present ? genre.value : this.genre,
     bitrate: bitrate.present ? bitrate.value : this.bitrate,
     sampleRate: sampleRate.present ? sampleRate.value : this.sampleRate,
+    bitDepth: bitDepth.present ? bitDepth.value : this.bitDepth,
+    codec: codec.present ? codec.value : this.codec,
     albumArtFilePath: albumArtFilePath.present
         ? albumArtFilePath.value
         : this.albumArtFilePath,
@@ -1018,6 +1088,8 @@ class Song extends DataClass implements Insertable<Song> {
       sampleRate: data.sampleRate.present
           ? data.sampleRate.value
           : this.sampleRate,
+      bitDepth: data.bitDepth.present ? data.bitDepth.value : this.bitDepth,
+      codec: data.codec.present ? data.codec.value : this.codec,
       albumArtFilePath: data.albumArtFilePath.present
           ? data.albumArtFilePath.value
           : this.albumArtFilePath,
@@ -1065,6 +1137,8 @@ class Song extends DataClass implements Insertable<Song> {
           ..write('genre: $genre, ')
           ..write('bitrate: $bitrate, ')
           ..write('sampleRate: $sampleRate, ')
+          ..write('bitDepth: $bitDepth, ')
+          ..write('codec: $codec, ')
           ..write('albumArtFilePath: $albumArtFilePath, ')
           ..write('lyricsFilePath: $lyricsFilePath, ')
           ..write('hasEmbeddedArt: $hasEmbeddedArt, ')
@@ -1098,6 +1172,8 @@ class Song extends DataClass implements Insertable<Song> {
     genre,
     bitrate,
     sampleRate,
+    bitDepth,
+    codec,
     albumArtFilePath,
     lyricsFilePath,
     hasEmbeddedArt,
@@ -1130,6 +1206,8 @@ class Song extends DataClass implements Insertable<Song> {
           other.genre == this.genre &&
           other.bitrate == this.bitrate &&
           other.sampleRate == this.sampleRate &&
+          other.bitDepth == this.bitDepth &&
+          other.codec == this.codec &&
           other.albumArtFilePath == this.albumArtFilePath &&
           other.lyricsFilePath == this.lyricsFilePath &&
           other.hasEmbeddedArt == this.hasEmbeddedArt &&
@@ -1160,6 +1238,8 @@ class SongsCompanion extends UpdateCompanion<Song> {
   final Value<String?> genre;
   final Value<int?> bitrate;
   final Value<int?> sampleRate;
+  final Value<int?> bitDepth;
+  final Value<String?> codec;
   final Value<String?> albumArtFilePath;
   final Value<String?> lyricsFilePath;
   final Value<int> hasEmbeddedArt;
@@ -1188,6 +1268,8 @@ class SongsCompanion extends UpdateCompanion<Song> {
     this.genre = const Value.absent(),
     this.bitrate = const Value.absent(),
     this.sampleRate = const Value.absent(),
+    this.bitDepth = const Value.absent(),
+    this.codec = const Value.absent(),
     this.albumArtFilePath = const Value.absent(),
     this.lyricsFilePath = const Value.absent(),
     this.hasEmbeddedArt = const Value.absent(),
@@ -1217,6 +1299,8 @@ class SongsCompanion extends UpdateCompanion<Song> {
     this.genre = const Value.absent(),
     this.bitrate = const Value.absent(),
     this.sampleRate = const Value.absent(),
+    this.bitDepth = const Value.absent(),
+    this.codec = const Value.absent(),
     this.albumArtFilePath = const Value.absent(),
     this.lyricsFilePath = const Value.absent(),
     this.hasEmbeddedArt = const Value.absent(),
@@ -1249,6 +1333,8 @@ class SongsCompanion extends UpdateCompanion<Song> {
     Expression<String>? genre,
     Expression<int>? bitrate,
     Expression<int>? sampleRate,
+    Expression<int>? bitDepth,
+    Expression<String>? codec,
     Expression<String>? albumArtFilePath,
     Expression<String>? lyricsFilePath,
     Expression<int>? hasEmbeddedArt,
@@ -1278,6 +1364,8 @@ class SongsCompanion extends UpdateCompanion<Song> {
       if (genre != null) 'genre': genre,
       if (bitrate != null) 'bitrate': bitrate,
       if (sampleRate != null) 'sample_rate': sampleRate,
+      if (bitDepth != null) 'bit_depth': bitDepth,
+      if (codec != null) 'codec': codec,
       if (albumArtFilePath != null) 'album_art_file_path': albumArtFilePath,
       if (lyricsFilePath != null) 'lyrics_file_path': lyricsFilePath,
       if (hasEmbeddedArt != null) 'has_embedded_art': hasEmbeddedArt,
@@ -1309,6 +1397,8 @@ class SongsCompanion extends UpdateCompanion<Song> {
     Value<String?>? genre,
     Value<int?>? bitrate,
     Value<int?>? sampleRate,
+    Value<int?>? bitDepth,
+    Value<String?>? codec,
     Value<String?>? albumArtFilePath,
     Value<String?>? lyricsFilePath,
     Value<int>? hasEmbeddedArt,
@@ -1338,6 +1428,8 @@ class SongsCompanion extends UpdateCompanion<Song> {
       genre: genre ?? this.genre,
       bitrate: bitrate ?? this.bitrate,
       sampleRate: sampleRate ?? this.sampleRate,
+      bitDepth: bitDepth ?? this.bitDepth,
+      codec: codec ?? this.codec,
       albumArtFilePath: albumArtFilePath ?? this.albumArtFilePath,
       lyricsFilePath: lyricsFilePath ?? this.lyricsFilePath,
       hasEmbeddedArt: hasEmbeddedArt ?? this.hasEmbeddedArt,
@@ -1407,6 +1499,12 @@ class SongsCompanion extends UpdateCompanion<Song> {
     if (sampleRate.present) {
       map['sample_rate'] = Variable<int>(sampleRate.value);
     }
+    if (bitDepth.present) {
+      map['bit_depth'] = Variable<int>(bitDepth.value);
+    }
+    if (codec.present) {
+      map['codec'] = Variable<String>(codec.value);
+    }
     if (albumArtFilePath.present) {
       map['album_art_file_path'] = Variable<String>(albumArtFilePath.value);
     }
@@ -1458,6 +1556,8 @@ class SongsCompanion extends UpdateCompanion<Song> {
           ..write('genre: $genre, ')
           ..write('bitrate: $bitrate, ')
           ..write('sampleRate: $sampleRate, ')
+          ..write('bitDepth: $bitDepth, ')
+          ..write('codec: $codec, ')
           ..write('albumArtFilePath: $albumArtFilePath, ')
           ..write('lyricsFilePath: $lyricsFilePath, ')
           ..write('hasEmbeddedArt: $hasEmbeddedArt, ')
@@ -3100,6 +3200,8 @@ typedef $$SongsTableCreateCompanionBuilder =
       Value<String?> genre,
       Value<int?> bitrate,
       Value<int?> sampleRate,
+      Value<int?> bitDepth,
+      Value<String?> codec,
       Value<String?> albumArtFilePath,
       Value<String?> lyricsFilePath,
       Value<int> hasEmbeddedArt,
@@ -3130,6 +3232,8 @@ typedef $$SongsTableUpdateCompanionBuilder =
       Value<String?> genre,
       Value<int?> bitrate,
       Value<int?> sampleRate,
+      Value<int?> bitDepth,
+      Value<String?> codec,
       Value<String?> albumArtFilePath,
       Value<String?> lyricsFilePath,
       Value<int> hasEmbeddedArt,
@@ -3236,6 +3340,16 @@ class $$SongsTableFilterComposer extends Composer<_$AppDatabase, $SongsTable> {
 
   ColumnFilters<int> get sampleRate => $composableBuilder(
     column: $table.sampleRate,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get bitDepth => $composableBuilder(
+    column: $table.bitDepth,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get codec => $composableBuilder(
+    column: $table.codec,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -3384,6 +3498,16 @@ class $$SongsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<int> get bitDepth => $composableBuilder(
+    column: $table.bitDepth,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get codec => $composableBuilder(
+    column: $table.codec,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get albumArtFilePath => $composableBuilder(
     column: $table.albumArtFilePath,
     builder: (column) => ColumnOrderings(column),
@@ -3503,6 +3627,12 @@ class $$SongsTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<int> get bitDepth =>
+      $composableBuilder(column: $table.bitDepth, builder: (column) => column);
+
+  GeneratedColumn<String> get codec =>
+      $composableBuilder(column: $table.codec, builder: (column) => column);
+
   GeneratedColumn<String> get albumArtFilePath => $composableBuilder(
     column: $table.albumArtFilePath,
     builder: (column) => column,
@@ -3591,6 +3721,8 @@ class $$SongsTableTableManager
                 Value<String?> genre = const Value.absent(),
                 Value<int?> bitrate = const Value.absent(),
                 Value<int?> sampleRate = const Value.absent(),
+                Value<int?> bitDepth = const Value.absent(),
+                Value<String?> codec = const Value.absent(),
                 Value<String?> albumArtFilePath = const Value.absent(),
                 Value<String?> lyricsFilePath = const Value.absent(),
                 Value<int> hasEmbeddedArt = const Value.absent(),
@@ -3619,6 +3751,8 @@ class $$SongsTableTableManager
                 genre: genre,
                 bitrate: bitrate,
                 sampleRate: sampleRate,
+                bitDepth: bitDepth,
+                codec: codec,
                 albumArtFilePath: albumArtFilePath,
                 lyricsFilePath: lyricsFilePath,
                 hasEmbeddedArt: hasEmbeddedArt,
@@ -3649,6 +3783,8 @@ class $$SongsTableTableManager
                 Value<String?> genre = const Value.absent(),
                 Value<int?> bitrate = const Value.absent(),
                 Value<int?> sampleRate = const Value.absent(),
+                Value<int?> bitDepth = const Value.absent(),
+                Value<String?> codec = const Value.absent(),
                 Value<String?> albumArtFilePath = const Value.absent(),
                 Value<String?> lyricsFilePath = const Value.absent(),
                 Value<int> hasEmbeddedArt = const Value.absent(),
@@ -3677,6 +3813,8 @@ class $$SongsTableTableManager
                 genre: genre,
                 bitrate: bitrate,
                 sampleRate: sampleRate,
+                bitDepth: bitDepth,
+                codec: codec,
                 albumArtFilePath: albumArtFilePath,
                 lyricsFilePath: lyricsFilePath,
                 hasEmbeddedArt: hasEmbeddedArt,

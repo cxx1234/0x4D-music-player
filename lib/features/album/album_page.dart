@@ -2,10 +2,12 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../core/constants/layout.dart';
 import '../../core/database/database.dart';
-import '../../core/services/folder_watcher_service.dart';
 import '../../core/services/service_locator.dart';
+import '../../core/utils/duration_format.dart';
 import '../../core/utils/grid_layout.dart';
+import '../../core/utils/logger.dart';
 import '../../core/utils/memoized_filter.dart';
 import '../../core/utils/search_util.dart';
 import '../../l10n/app_localizations.dart';
@@ -17,7 +19,6 @@ import '../../widgets/detail_header.dart';
 import '../../widgets/detail_top_bar.dart';
 import '../../widgets/morph_menu.dart';
 import '../../widgets/page_toolbar.dart';
-import '../../widgets/play_all_button.dart';
 import '../../widgets/search_empty_state.dart';
 import '../../widgets/song_tile.dart';
 import '../../widgets/toolbar_search_field.dart';
@@ -31,11 +32,7 @@ String _albumSubtitle(AppLocalizations l10n, Album album) {
 }
 
 class AlbumsPage extends StatefulWidget {
-  /// 是否为当前选中的 tab；从非激活切回激活时重新加载数据（保活下的
-  /// 跨页数据新鲜度：扫描/删文件夹等变更后切回本页能看到最新数据）。
-  final bool active;
-
-  const AlbumsPage({super.key, this.active = true});
+  const AlbumsPage({super.key});
 
   @override
   State<AlbumsPage> createState() => _AlbumsPageState();
@@ -46,37 +43,16 @@ class _AlbumsPageState extends State<AlbumsPage> {
   bool _searchActive = false;
   String _query = '';
   final _albumFilterCache = QueryFilterCache<Album>();
-  StreamSubscription<FolderWatcherEvent>? _folderWatcherSub;
 
   @override
   void initState() {
     super.initState();
     _viewModel.addListener(_onChanged);
-    _viewModel.load();
-    _attachFolderWatcher();
-  }
-
-  /// 订阅文件夹监听事件：正看着本 tab 时外部文件增删也能实时刷新（保活页
-  /// 平时靠 `active` 激活刷新，监听覆盖「停留在本页」的即时变更）。
-  void _attachFolderWatcher() {
-    if (!ServiceLocator.isReady) return;
-    _folderWatcherSub ??= ServiceLocator.folderWatcher.events.listen((_) {
-      if (mounted) _viewModel.load();
-    });
-  }
-
-  @override
-  void didUpdateWidget(AlbumsPage oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.active && !oldWidget.active) {
-      _viewModel.load();
-    }
+    _viewModel.start();
   }
 
   @override
   void dispose() {
-    _folderWatcherSub?.cancel();
-    _folderWatcherSub = null;
     _viewModel.removeListener(_onChanged);
     _viewModel.dispose();
     super.dispose();
@@ -187,11 +163,11 @@ class _AlbumsPageState extends State<AlbumsPage> {
       child: GridView.builder(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
         gridDelegate: const SliverGridDelegateWithClampedExtent(
-          maxCrossAxisExtent: 200,
+          maxCrossAxisExtent: 260,
           minCrossAxisCount: 2,
           maxCrossAxisCount: 8,
-          mainAxisSpacing: 12,
-          crossAxisSpacing: 12,
+          mainAxisSpacing: 16,
+          crossAxisSpacing: 16,
           childAspectRatio: 0.76,
         ),
         itemCount: albums.length,
@@ -260,16 +236,39 @@ class _AlbumsPageState extends State<AlbumsPage> {
 
 // ─── Album Detail Page ─────────────────────────────────────
 
-class AlbumDetailPage extends StatelessWidget {
+class AlbumDetailPage extends StatefulWidget {
   final Album album;
 
   const AlbumDetailPage({super.key, required this.album});
 
   @override
+  State<AlbumDetailPage> createState() => _AlbumDetailPageState();
+}
+
+class _AlbumDetailPageState extends State<AlbumDetailPage> {
+  /// 折叠进度：0 = 展开（顶栏不显示标题，交给下方大标题），1 = 折叠。
+  final _titleOpacity = ValueNotifier<double>(0);
+
+  @override
+  void dispose() {
+    _titleOpacity.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: DetailTopBar(title: album.name),
-      body: _AlbumDetailContent(album: album),
+      // 头部模糊底片要延伸到顶栏后面：顶栏一开始透明，折叠出标题时才补背景。
+      extendBodyBehindAppBar: true,
+      appBar: DetailTopBar(
+        title: widget.album.name,
+        titleOpacity: _titleOpacity,
+        backgroundOpacity: _titleOpacity,
+      ),
+      body: _AlbumDetailContent(
+        album: widget.album,
+        titleOpacity: _titleOpacity,
+      ),
     );
   }
 }
@@ -277,7 +276,10 @@ class AlbumDetailPage extends StatelessWidget {
 class _AlbumDetailContent extends StatefulWidget {
   final Album album;
 
-  const _AlbumDetailContent({required this.album});
+  /// 顶栏标题透明度（折叠进度），由可折叠详情块写入。
+  final ValueNotifier<double> titleOpacity;
+
+  const _AlbumDetailContent({required this.album, required this.titleOpacity});
 
   @override
   State<_AlbumDetailContent> createState() => _AlbumDetailContentState();
@@ -290,23 +292,38 @@ class _AlbumDetailContentState extends State<_AlbumDetailContent> {
   List<_AlbumRow> _rows = [];
   bool _loading = true;
 
+  StreamSubscription<List<Song>>? _songsSub;
+
+  /// 列表与可折叠详情块共用：滚过阈值即折叠详情块。
+  final _scroll = ScrollController();
+
   @override
   void initState() {
     super.initState();
-    _load();
+    // 实时查询：页面开着时新增/删除歌曲（扫描、文件夹监视）立刻反映到列表。
+    _songsSub = ServiceLocator.songRepo
+        .watchSongsByAlbum(widget.album.id)
+        .listen(_applySongs, onError: _onSongsError);
   }
 
-  Future<void> _load() async {
-    final songs = await ServiceLocator.songRepo.getSongsByAlbum(
-      widget.album.id,
-    );
-    if (mounted) {
-      setState(() {
-        _songs = songs;
-        _rows = _buildRows(songs);
-        _loading = false;
-      });
-    }
+  void _applySongs(List<Song> songs) {
+    if (!mounted) return;
+    setState(() {
+      _songs = songs;
+      _rows = _buildRows(songs);
+      _loading = false;
+    });
+  }
+
+  void _onSongsError(Object error, StackTrace stackTrace) {
+    AppLogger.error('DB', 'Album detail live query failed', error, stackTrace);
+  }
+
+  @override
+  void dispose() {
+    _songsSub?.cancel();
+    _scroll.dispose();
+    super.dispose();
   }
 
   /// 是否多碟专辑（出现 >1 个不同的碟号）。
@@ -345,21 +362,26 @@ class _AlbumDetailContentState extends State<_AlbumDetailContent> {
       builder: (context, _) {
         return Column(
           children: [
-            // Album header（底部 Material 阴影分隔列表区）
-            DetailHeader(
-              cover: CachedAlbumArt(
+            // 可折叠详情块：滚动后吸附成一行「歌曲数 · 总时长 + 播放全部」。
+            CollapsibleDetailHeader(
+              scrollController: _scroll,
+              progress: widget.titleOpacity,
+              coverBuilder: (size, radius) => CachedAlbumArt(
                 albumArtFilePath: widget.album.albumArtFilePath,
                 hasEmbeddedArt: widget.album.albumArtFilePath != null,
-                size: 140,
-                borderRadius: 12,
+                size: size,
+                borderRadius: radius,
               ),
               title: widget.album.name,
               subtitle: _albumSubtitle(context.l10n, widget.album),
-              info: context.l10n.albumSongCount(_songs.length),
-              action: PlayAllButton(
-                onPlayAll: () =>
-                    ServiceLocator.player.playFromList(_songs, startIndex: 0),
-              ),
+              year: widget.album.year,
+              info: detailInfoLabel(context.l10n, _songs),
+              // 封面色调铺在展开态头部：与歌手页 hero 同一套模糊底片，
+              // 并盖住顶栏那段（顶栏透明）。
+              backdropArt: widget.album.albumArtFilePath,
+              topInset: layoutConfig.detailTopBarHeight,
+              onPlayAll: () =>
+                  ServiceLocator.player.playFromList(_songs, startIndex: 0),
             ),
             // Song list
             Expanded(
@@ -367,6 +389,7 @@ class _AlbumDetailContentState extends State<_AlbumDetailContent> {
                 type: MaterialType.transparency,
                 clipBehavior: Clip.hardEdge,
                 child: ListView.builder(
+                  controller: _scroll,
                   padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
                   itemCount: _rows.length,
                   itemBuilder: (context, index) {
@@ -423,12 +446,13 @@ class _DiscHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(0, 16, 0, 4),
+      padding: const EdgeInsets.fromLTRB(15, 26, 0, 8),
       child: Text(
-        'Disc $disc',
-        style: theme.textTheme.labelLarge?.copyWith(
-          color: theme.colorScheme.onSurfaceVariant,
-          fontWeight: FontWeight.w600,
+        'DISC $disc',
+        style: theme.textTheme.labelMedium?.copyWith(
+          color: theme.colorScheme.primary,
+          fontWeight: FontWeight.w700,
+          letterSpacing: 1.2,
         ),
       ),
     );

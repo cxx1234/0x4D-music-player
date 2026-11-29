@@ -142,8 +142,8 @@ const int _kMinDecodeSize = 32;
 const int _kMaxDecodeSize = 2048;
 
 /// [size] 为 double.infinity（网格卡片 Expanded 填满 / 播放列表 2×2 拼图）时的
-/// 解码尺寸（逻辑像素）。网格卡片最大宽 ~200（maxCrossAxisExtent），
-/// 256 已足够覆盖且远小于原图。
+/// 解码尺寸（逻辑像素）。网格卡片最大宽 ~260（maxCrossAxisExtent），256 与之
+/// 基本等宽（只有窗口宽到 8 列封顶时差 ≲2%，肉眼不可见），且远小于原图。
 const double _kDefaultDecodeSize = 256;
 
 /// 计算封面解码宽度（物理像素）：按显示尺寸×设备像素比降采样并钳制；

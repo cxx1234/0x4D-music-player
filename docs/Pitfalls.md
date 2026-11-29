@@ -477,6 +477,70 @@
   `dart run tool/test_album_artist.dart`（或直接看歌曲信息卡的 Hz），Hi-Res ALAC
   若回落成 44100/48000 就是这个字段被读错了。
 
+### C17. 2026-11-19 `AudioMetadata.bitrate` 在 FLAC 上是 PCM 位率，不是文件码率
+
+- **症状**：界面直接展示 `songs.bitrate` 时，FLAC 恒显示 706 kbps（16-bit / 44.1 kHz）
+  或 1411 kbps（16-bit / 96 kHz），与压缩后的体积无关。
+- **根因**：fork 的 FLAC STREAMINFO 解析是 `bitrate = bitPerSample * sampleRate`，
+  即未压缩 PCM 位率；VBR MP3 的 `bitrate` 也只是某一帧的值。
+- **实测**：`test/music/幽閉サテライト - 大地に咲く旋律 (with senya).flac` 解析值
+  `705600 bps`；`36,544,379 B × 8 ÷ 280.013 s ≈ 1,044,077 bps`。
+- **修法**：显示一律用 `averageBitrateBps()`（`lib/core/utils/display_format.dart`），
+  只有算不出平均码率时才回退解析值。
+- **2026-11-29 更新**：fork 的 `62cbed7` / `3633b90` 已把 FLAC 与 MP4 的
+  `bitrate` 改成**真实平均码率**（FLAC 按音频帧字节 ÷ 时长；MP4 按 `stsz`
+  样本大小 ÷ 音轨时长，与 `ffprobe` 一致），ALAC magic cookie 里的未压缩 PCM
+  位率只作兜底。但 **MP3（尤其 VBR）仍是单帧值**，`averageBitrateBps()`
+  的优先顺序因此保持不变：文件大小 ÷ 时长是「文件级」口径，含封面与容器开销，
+  比音频码率略高。
+- **复发提示**：任何新界面要显示码率，先过这个函数；若 fork 以后修正了 MP3 的
+  `bitrate` 语义，只改函数内部，不改调用点。
+
+### C18. 2026-11-23 audioplayers 原生循环：声音在放，Dart 侧却停在 completed
+
+- **症状**：单曲循环第一遍播完，第二遍有声音，但**进度条与歌词冻结**、
+  播放/暂停按钮一直显示「暂停」且点一下没反应（点第二下才生效）。
+- **根因**（两层，互相独立）：
+  1. `audioplayers` 的 `AudioPlayer` 构造函数里注册了**它自己的**完成监听：
+     `state = PlayerState.completed` + `_positionUpdater?.stopAndUpdate()`。
+     `ReleaseMode.loop` 下原生（`WrappedMediaPlayer.onSoundComplete()`）只是
+     `seek(0)` + `resume()` 继续出声，**Dart 侧不知情**，进度定时器于是永久停摆
+     （只有 `resume()` 会重新 `start()`）。`PlayerService` 在单曲循环时按设计
+     忽略完成事件，因此也没有人重启它。
+  2. `isPlaying`/按钮图标读的是播放**意图**（`_shouldPlay`），而 UI 重建的触发源
+     `uiListenable` 只有引擎态 `playingNotifier`。完成事件把引擎态置为 false 后，
+     用户点暂停得到的是 false → false，通知器不变 → ViewModel 不重建 → 图标不动。
+- **修法**：
+  1. 删除 `AudioEngine.setLoopSingle`，引擎恒定 `ReleaseMode.stop`；单曲循环由
+     `PlayerService._repeatCurrent` 用 `seek(0)` + `play()` 实现（走正常入口，
+     引擎自己会恢复状态与进度流）。
+  2. 新增 `playIntentNotifier`（`_shouldPlay` 的镜像）并加入 `uiListenable`。
+- **护栏**：`AudioEngine.completionStream` 的不变量注释；
+  `test/player_service_queue_test.dart` 的 repeat-one 三条用例；
+  `test/player_service_ui_listenable_test.dart`；
+  假引擎 `FakeAudioEngine.complete()` 复现"停进度上报"。
+- **复发提示**：任何"把循环交给引擎"的想法先看
+  `docs/AudioEngine-Migration.md` 附录 F。判据只有一条：**完成事件之后，
+  引擎的 Dart 侧状态与进度流还活着吗？** 如果不确定，就不该把语义交给它。
+
+### C19. 2026-11-29 只有 APEv2 标签的 MP3 被当成 APE 解析，属性全空
+
+- **症状**：部分 MP3 在库里 `bitrate` / `sample_rate` / `duration_ms` 全是 null，
+  时长列显示为空、按长度排序时挤在最前；文件本身能正常播放。
+- **根因**：APEv2 是**标签**格式不是容器，MP3 / WavPack / Musepack 都可能以
+  `APETAGEX` 结尾。fork 的解析器分发里 APE 检测排在 MP3 之前，且只排除了带
+  ID3v2 的文件，于是「只写了 APEv2、没有 ID3」的 MP3 落到 `ApeParser` ——
+  它只读标签，不解析音频帧，属性自然是空的。
+- **修法**：fork `3ff5d5e` 先判断无歧义的容器签名（`fLaC`、EBML、`ftyp`、
+  `OggS`、`RIFF`、`FORM`），MPEG 音频一律交给 `MP3Parser`（它本来就会合并尾部
+  APEv2 标签），只有 `MAC ` 开头才留给 APE；顺带修了「WAV/MP4 尾部带
+  ID3v1/APEv2 被误判」和「ID3v1 空字段挡住 APEv2 值」。
+- **护栏**：fork `test/ape/ape_test.dart` 的分发用例；
+  本仓 `tool/test_album_artist.dart` 会打印每个样本的码率与时长，缺属性一眼可见。
+- **复发提示**：`readMetadata` 的判定顺序是「容器签名 → MP3 → 容器解析器 →
+  APE」，改动或被上游 merge 覆盖时先看 `lib/src/parser.dart` 顶部这段分支，
+  别把标签检测放回容器检测前面。
+
 ## D. 领域事故索引（细节留在原文档）
 
 | 症状 | 出处 |

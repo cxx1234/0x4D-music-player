@@ -37,6 +37,8 @@ void main() {
       expect(song.album, '月と星の虚構空間');
       expect(song.durationMs, greaterThan(0));
       expect(song.bitrate, isNotNull, reason: 'MP3 应有 bitrate');
+      expect(song.bitDepth, isNull, reason: '有损 MP3 没有位深');
+      expect(song.codec, 'MP3', reason: 'MP3 解析器给出编码名');
       expect(song.hasEmbeddedLyrics, isTrue, reason: '该 MP3 现带 USLT 内嵌歌词');
       expect(song.mimeType, 'audio/mpeg');
     });
@@ -61,6 +63,13 @@ void main() {
         reason: 'FLAC ALBUMARTIST → albumArtist',
       );
       expect(song.durationMs, greaterThan(0));
+      expect(song.bitDepth, 16, reason: 'FLAC 位深取自 STREAMINFO');
+      expect(song.codec, 'FLAC');
+      expect(
+        song.bitrate,
+        inInclusiveRange(1000000, 1060000),
+        reason: '真实平均码率，不再是 位深 × 采样率 的 PCM 位率（705600）',
+      );
       expect(song.hasEmbeddedLyrics, isTrue, reason: 'FLAC 有 Vorbis LYRICS');
       expect(song.mimeType, 'audio/flac');
     });
@@ -87,6 +96,8 @@ void main() {
         96000,
         reason: 'Hi-Res ALAC：alac magic cookie 的 32 位采样率，而非 16.16 定点字段的一半',
       );
+      expect(song.bitDepth, 24, reason: 'ALAC magic cookie 的位深');
+      expect(song.codec, 'ALAC', reason: 'MP4 的 alac sample entry');
       expect(song.bitrate, isNotNull, reason: 'ALAC bitrate 来自 magic cookie');
       expect(song.hasEmbeddedLyrics, isTrue, reason: 'M4A 有 ©lyr');
       expect(song.mimeType, 'audio/mp4');

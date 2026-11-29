@@ -21,6 +21,12 @@ class ScannedSong {
   final String? genre;
   final int? bitrate;
   final int? sampleRate;
+
+  /// 解码后的位深（16 / 24 …），仅无损格式有值。
+  final int? bitDepth;
+
+  /// 解析器给出的编码名（`ALAC` / `AAC-LC` / `PCM` …）；容器无法识别时为 null。
+  final String? codec;
   final String mimeType;
 
   /// Raw embedded album art bytes, if any.
@@ -58,6 +64,8 @@ class ScannedSong {
     this.genre,
     this.bitrate,
     this.sampleRate,
+    this.bitDepth,
+    this.codec,
     required this.mimeType,
     this.pictureBytes,
     this.pictureMimeType,
