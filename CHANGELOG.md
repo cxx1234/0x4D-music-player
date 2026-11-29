@@ -7,6 +7,82 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-11-29
+
+### Added
+- Detail headers spell out the total playing time next to the song count
+  (`12 首歌曲 · 43 分钟` / `12 songs · 43 minutes`), and the album header appends
+  the release year to the artist line (`Artist · 2019`). The total sums
+  `songs.durationMs`, ignores tracks whose duration is unknown, keeps the bare
+  count when none is known, and rounds up to one minute rather than showing
+  zero. Unit text is localised through `durationMinutes` / `durationHours` /
+  `durationHoursMinutes`, and the year stays hidden when `albums.year` is empty
+  (the scanner fills it from the first track that carries one).
+
+### Changed
+- Album, playlist and favourites details collapse their header while scrolling.
+  Past 12px the header animates in 220ms from the full block - cover, big title,
+  meta line and play-all underneath - into a 56px row with the meta text stacked
+  on the left and play-all on the right. The text block and the play button are
+  single instances that glide from their old spots into the row; both targets
+  come from a one-off measurement of the expanded layout, so a wrapped title, a
+  scaled font or a longer button label cannot push them off. The app bar title
+  fades in because the big title is gone. Only the two ends exist (expand at the
+  very top, collapse past the threshold), so it never rests half-collapsed.
+  Playlists and favourites have no artist line, so their collapsed row shows the
+  count and duration on one line. Collapsing hands the header's height to the
+  list, which shrinks its scrollable range by the same amount, so a short list
+  would hit the end, get clamped back to zero and immediately expand again
+  (collapse, bounce, repeat). Such lists now keep the expanded header - there is
+  nothing worth collapsing for - and an overscroll bounce never triggers a fold.
+  Settings pages are unchanged for now.
+- The artist detail page scrolls as one page, opening with the artist name alone
+  (45px ultralight); album and song counts moved back into their section titles
+  (`Albums (3)` / `Songs (12)`) and play-all stays on the Songs header where it
+  was. The app bar title fades in over 220ms once the name block is halfway
+  scrolled out and fades back near the top, with the threshold measured from the
+  name block so a two-line name or a larger text scale still flips at the right
+  point, plus hysteresis so it cannot flicker. The album rail fades out at an
+  edge while there is still more to scroll that way, which also tells short rails
+  apart from ones that can be swiped.
+- The Songs section title on the artist page sticks below the app bar while the
+  list scrolls under it, so the play-all button stays reachable in long lists.
+  The stuck row is a copy in a `Stack`, sharing the same padding as the row in
+  the scroll view, so it lines up exactly at the switch. It paints an opaque
+  surface with an `outlineVariant` hairline (only while stuck) and is measured
+  after layout, so the switch never jumps. It slides in from under the app bar
+  by 8px over 150ms so the snap is invisible during a fast fling. The title's top
+  padding dropped from 20 to 8 to sit against the app bar; the missing 12px moved
+  into the album rail spacer, keeping the expanded spacing at 36.
+- Detail headers outline the cover with a 0.5px hairline in `outlineVariant` at
+  60% alpha. A cover whose dominant colour matches the surface had no edge at
+  all, so the artwork dissolved into the background; the line is painted above
+  the image (`foregroundDecoration`), so it holds on both light and dark covers.
+  The three detail pages share the widget, so playlist mosaics and the favourites
+  placeholder get the same edge.
+- Multi-disc albums turn their `Disc N` label into an eyebrow: uppercase, primary
+  colour, bold and letter-spaced, with no rule above it. Song rows have never had
+  dividers, so a line at each disc boundary read as a table border; the type
+  contrast carries the grouping on its own. The line variant was tried first and
+  dropped.
+- Album and playlist cards are larger and sit further apart. The cover grid aimed
+  at 200 logical pixels per column with 12px gutters, so at common window widths
+  each card came out 164-168 across and the artwork read as a thumbnail next to
+  the row-based screens. It now aims at 260 with 16px gutters: 6 columns and
+  ~221-wide cards at a 1440px window, still clamped to 2-8 columns, and the
+  cached-cover decode width stays a match.
+- The detail header above album, playlist and favourites track lists now scales
+  with the window. A fixed 140px cover left too much empty space in tall windows
+  and took a fifth of the list in short ones, so `resolveDetailHeaderLayout()`
+  picks one of three tiers by window height: 170 with 22px vertical padding
+  below 820, 180 with 28 up to 1080, and 210 with 32 above. The title moves up
+  the type scale (`titleLarge` to `headlineSmall`) and the text column centres
+  against the cover. The cover is built through `coverBuilder(size, radius)`, so
+  the header owns the only copy of the size and the three call sites cannot
+  drift from it.
+
+## [0.5.1] - 2026-11-29
+
 ### Added
 - Playlists can now be carried between devices. An exported `.m3u8` is a list of
   absolute paths, and import matched them with a single exact `file_path` lookup,

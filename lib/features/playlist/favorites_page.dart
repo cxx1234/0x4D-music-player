@@ -4,11 +4,11 @@ import 'package:flutter/material.dart';
 
 import '../../core/database/database.dart';
 import '../../core/services/service_locator.dart';
+import '../../core/utils/duration_format.dart';
 import '../../core/utils/logger.dart';
 import '../../l10n/l10n.dart';
 import '../../widgets/detail_header.dart';
 import '../../widgets/detail_top_bar.dart';
-import '../../widgets/play_all_button.dart';
 import '../../widgets/song_tile.dart';
 import '../song_info/song_info_dialog.dart';
 
@@ -25,6 +25,12 @@ class _FavoritesPageState extends State<FavoritesPage> {
   bool _loading = true;
 
   StreamSubscription<List<Song>>? _songsSub;
+
+  /// 歌曲列表与可折叠详情块共用：滚过阈值即折叠详情块。
+  final _scroll = ScrollController();
+
+  /// 折叠进度：0 = 展开（顶栏不显示标题），1 = 折叠。
+  final _titleOpacity = ValueNotifier<double>(0);
 
   @override
   void initState() {
@@ -51,6 +57,8 @@ class _FavoritesPageState extends State<FavoritesPage> {
   @override
   void dispose() {
     _songsSub?.cancel();
+    _scroll.dispose();
+    _titleOpacity.dispose();
     super.dispose();
   }
 
@@ -70,7 +78,10 @@ class _FavoritesPageState extends State<FavoritesPage> {
     final player = ServiceLocator.player;
 
     return Scaffold(
-      appBar: DetailTopBar(title: context.l10n.playlistFavorites),
+      appBar: DetailTopBar(
+        title: context.l10n.playlistFavorites,
+        titleOpacity: _titleOpacity,
+      ),
       body: ListenableBuilder(
         // uiListenable：切歌/播放态/队列变化均会重建列表高亮。
         listenable: player.uiListenable,
@@ -80,22 +91,22 @@ class _FavoritesPageState extends State<FavoritesPage> {
           }
           return Column(
             children: [
-              // 详情块（底部 Material 阴影分隔列表区）
-              DetailHeader(
-                cover: Container(
+              // 可折叠详情块：滚动后吸附成一行「数量 · 总时长 + 播放全部」。
+              CollapsibleDetailHeader(
+                scrollController: _scroll,
+                progress: _titleOpacity,
+                coverBuilder: (size, radius) => Container(
                   color: theme.colorScheme.primaryContainer,
                   child: Icon(
                     Icons.favorite,
-                    size: 56,
+                    size: size * 0.4,
                     color: theme.colorScheme.onPrimaryContainer,
                   ),
                 ),
                 title: context.l10n.playlistFavorites,
-                info: context.l10n.albumSongCount(_songs.length),
-                action: PlayAllButton(
-                  onPlayAll: _playAll,
-                  enabled: _songs.isNotEmpty,
-                ),
+                info: detailInfoLabel(context.l10n, _songs),
+                onPlayAll: _playAll,
+                playAllEnabled: _songs.isNotEmpty,
               ),
               if (_songs.isEmpty)
                 _buildEmptyState(theme)
@@ -105,6 +116,7 @@ class _FavoritesPageState extends State<FavoritesPage> {
                     type: MaterialType.transparency,
                     clipBehavior: Clip.hardEdge,
                     child: ListView.builder(
+                      controller: _scroll,
                       padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
                       itemCount: _songs.length,
                       itemBuilder: (context, index) {

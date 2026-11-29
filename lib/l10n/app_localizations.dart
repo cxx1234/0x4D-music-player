@@ -1172,6 +1172,24 @@ abstract class AppLocalizations {
   /// **'{count, plural, =0{No songs} =1{1 song} other{{count} songs}}'**
   String albumSongCount(int count);
 
+  /// Total playing time of a detail list, minutes only.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 minute} other{{count} minutes}}'**
+  String durationMinutes(int count);
+
+  /// Total playing time of a detail list, whole hours.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 hour} other{{count} hours}}'**
+  String durationHours(int count);
+
+  /// Total playing time of a detail list, hours plus minutes.
+  ///
+  /// In en, this message translates to:
+  /// **'{hours, plural, =1{1 hour} other{{hours} hours}} {minutes, plural, =1{1 minute} other{{minutes} minutes}}'**
+  String durationHoursMinutes(int hours, int minutes);
+
   /// Subtitle with the number of artists.
   ///
   /// In en, this message translates to:

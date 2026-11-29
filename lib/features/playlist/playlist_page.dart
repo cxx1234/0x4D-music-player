@@ -614,11 +614,11 @@ class _PlaylistPageState extends State<PlaylistPage> {
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
             sliver: SliverGrid(
               gridDelegate: const SliverGridDelegateWithClampedExtent(
-                maxCrossAxisExtent: 200,
+                maxCrossAxisExtent: 260,
                 minCrossAxisCount: 2,
                 maxCrossAxisCount: 8,
-                mainAxisSpacing: 12,
-                crossAxisSpacing: 12,
+                mainAxisSpacing: 16,
+                crossAxisSpacing: 16,
                 childAspectRatio: 0.76,
               ),
               delegate: SliverChildBuilderDelegate((context, index) {

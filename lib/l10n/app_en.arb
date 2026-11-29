@@ -786,6 +786,36 @@
       }
     }
   },
+  "durationMinutes": "{count, plural, =1{1 minute} other{{count} minutes}}",
+  "@durationMinutes": {
+    "description": "Total playing time of a detail list, minutes only.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "durationHours": "{count, plural, =1{1 hour} other{{count} hours}}",
+  "@durationHours": {
+    "description": "Total playing time of a detail list, whole hours.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "durationHoursMinutes": "{hours, plural, =1{1 hour} other{{hours} hours}} {minutes, plural, =1{1 minute} other{{minutes} minutes}}",
+  "@durationHoursMinutes": {
+    "description": "Total playing time of a detail list, hours plus minutes.",
+    "placeholders": {
+      "hours": {
+        "type": "int"
+      },
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
   "artistCount": "{count, plural, =0{No artists} =1{1 artist} other{{count} artists}}",
   "@artistCount": {
     "description": "Subtitle with the number of artists.",

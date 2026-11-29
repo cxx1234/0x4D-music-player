@@ -23,12 +23,23 @@ import '../l10n/l10n.dart';
 /// )
 /// ```
 class DetailTopBar extends StatefulWidget implements PreferredSizeWidget {
-  const DetailTopBar({super.key, required this.title, this.actions});
+  const DetailTopBar({
+    super.key,
+    required this.title,
+    this.actions,
+    this.titleOpacity,
+  });
 
   final String title;
 
   /// 右侧操作区（可空；宽度会上报给 macOS 原生，用于顶栏双击拦截）。
   final List<Widget>? actions;
+
+  /// 标题透明度：0 = 隐藏、1 = 完整显示；为空时恒显示。
+  ///
+  /// 可折叠详情页在展开态把标题交给下方大标题，只在这里淡化/淡入，
+  /// 用 `ValueListenable` 而不是重建整条栏。
+  final ValueListenable<double>? titleOpacity;
 
   @override
   Size get preferredSize => Size.fromHeight(layoutConfig.detailTopBarHeight);
@@ -87,8 +98,11 @@ class _DetailTopBarState extends State<DetailTopBar> with RouteAware {
     final theme = Theme.of(context);
     final actionsList = widget.actions;
     final hasActions = actionsList != null && actionsList.isNotEmpty;
-    // 每次布局后测量 actions 宽度（仅宽度变化时上报原生）。
-    WidgetsBinding.instance.addPostFrameCallback((_) => _measureAndReport());
+    // 只在有 actions 时测量（宽度变化才上报原生）；无 actions 的页面
+    // （如专辑详情）滚动时不必要地每帧跑一次 render box 查询。
+    if (hasActions) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _measureAndReport());
+    }
 
     return Padding(
       padding: EdgeInsets.only(
@@ -114,14 +128,7 @@ class _DetailTopBarState extends State<DetailTopBar> with RouteAware {
               ),
               // 文本离左侧按钮约一个按钮（hover 区域）宽度。
               const SizedBox(width: 20),
-              Expanded(
-                child: Text(
-                  widget.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.titleMedium,
-                ),
-              ),
+              Expanded(child: _buildTitle(theme)),
               if (hasActions)
                 Row(
                   key: _actionsKey,
@@ -132,6 +139,22 @@ class _DetailTopBarState extends State<DetailTopBar> with RouteAware {
           ),
         ),
       ),
+    );
+  }
+
+  Widget _buildTitle(ThemeData theme) {
+    final text = Text(
+      widget.title,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: theme.textTheme.titleMedium,
+    );
+    final opacity = widget.titleOpacity;
+    if (opacity == null) return text;
+    return ValueListenableBuilder<double>(
+      valueListenable: opacity,
+      builder: (context, value, child) => Opacity(opacity: value, child: child),
+      child: text,
     );
   }
 

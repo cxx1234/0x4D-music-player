@@ -7,6 +7,7 @@ import '../../core/services/service_locator.dart';
 import '../../core/utils/index_letters.dart';
 import '../../core/utils/logger.dart';
 import '../../core/utils/memoized_filter.dart';
+import '../../core/utils/scroll_title.dart';
 import '../../core/utils/search_util.dart';
 import '../../l10n/l10n.dart';
 import '../../widgets/cached_album_art.dart';
@@ -231,20 +232,40 @@ class _ArtistsPageState extends State<ArtistsPage> {
 
 // ─── Artist Detail Page ────────────────────────────────────
 
-class ArtistDetailPage extends StatelessWidget {
+class ArtistDetailPage extends StatefulWidget {
   final Artist artist;
 
   const ArtistDetailPage({super.key, required this.artist});
 
   @override
+  State<ArtistDetailPage> createState() => _ArtistDetailPageState();
+}
+
+class _ArtistDetailPageState extends State<ArtistDetailPage> {
+  /// 顶栏标题进度：0 = 隐藏（顶部大标题还在），1 = 显示（大标题已滚出）。
+  final _titleOpacity = ValueNotifier<double>(0);
+
+  @override
+  void dispose() {
+    _titleOpacity.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: DetailTopBar(title: artist.name),
+      appBar: DetailTopBar(
+        title: widget.artist.name,
+        titleOpacity: _titleOpacity,
+      ),
       // uiListenable（切歌 / 播放态 / 队列）：切歌与播放/暂停翻转都要刷新行内
       // 高亮，与其他详情页（专辑/播放列表/我的收藏）用法保持一致。
       body: ListenableBuilder(
         listenable: ServiceLocator.player.uiListenable,
-        builder: (context, _) => _ArtistDetailContent(artist: artist),
+        builder: (context, _) => _ArtistDetailContent(
+          artist: widget.artist,
+          titleOpacity: _titleOpacity,
+        ),
       ),
     );
   }
@@ -253,13 +274,20 @@ class ArtistDetailPage extends StatelessWidget {
 class _ArtistDetailContent extends StatefulWidget {
   final Artist artist;
 
-  const _ArtistDetailContent({required this.artist});
+  /// 顶栏标题透明度（是否显示由页面滚动位置决定）。
+  final ValueNotifier<double> titleOpacity;
+
+  const _ArtistDetailContent({
+    required this.artist,
+    required this.titleOpacity,
+  });
 
   @override
   State<_ArtistDetailContent> createState() => _ArtistDetailContentState();
 }
 
-class _ArtistDetailContentState extends State<_ArtistDetailContent> {
+class _ArtistDetailContentState extends State<_ArtistDetailContent>
+    with SingleTickerProviderStateMixin {
   List<Album> _albums = [];
   List<Song> _songs = [];
   bool _loading = true;
@@ -269,9 +297,44 @@ class _ArtistDetailContentState extends State<_ArtistDetailContent> {
   /// 丢弃过期的专辑查询结果（连续两次歌曲发射时只应用最后一次）。
   int _loadToken = 0;
 
+  /// 整页滚动：顶部大标题与列表共用一个滚动区。
+  final _scroll = ScrollController();
+
+  /// 专辑横向轨道：用于判断左右两端是否还有内容（提示可横滑）。
+  final _albumScroll = ScrollController();
+  bool _albumMoreLeft = false;
+  bool _albumMoreRight = false;
+
+  /// 顶部名字块（含内边距）的实测高度；量到之前不做标题切换。
+  final _nameKey = GlobalKey();
+  double _nameExtent = 0;
+  bool _titleShown = false;
+
+  /// 滚动区与「歌曲」区块标题：量两者相对位置，判断标题是否已贴住顶栏。
+  final _viewportKey = GlobalKey();
+  final _songsHeaderKey = GlobalKey();
+  bool _songsHeaderStuck = false;
+  bool _stuckSyncScheduled = false;
+
+  /// 顶栏标题的吸附淡入（220ms）；不跟随滚动，避免半透明中间态。
+  late final AnimationController _titleFade = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 220),
+    reverseDuration: const Duration(milliseconds: 220),
+  );
+
+  late final Animation<double> _titleCurve = CurvedAnimation(
+    parent: _titleFade,
+    curve: Curves.easeOutCubic,
+    reverseCurve: Curves.easeInCubic,
+  );
+
   @override
   void initState() {
     super.initState();
+    _scroll.addListener(_onScroll);
+    _albumScroll.addListener(_onAlbumScroll);
+    _titleFade.addListener(() => widget.titleOpacity.value = _titleCurve.value);
     // 实时查询：页面开着时新增/删除歌曲（扫描、文件夹监视）立刻反映到列表。
     _songsSub = ServiceLocator.songRepo
         .watchSongsByArtist(widget.artist.id)
@@ -322,107 +385,341 @@ class _ArtistDetailContentState extends State<_ArtistDetailContent> {
   @override
   void dispose() {
     _songsSub?.cancel();
+    _scroll.removeListener(_onScroll);
+    _scroll.dispose();
+    _albumScroll.removeListener(_onAlbumScroll);
+    _albumScroll.dispose();
+    _titleFade.dispose();
     super.dispose();
+  }
+
+  /// 大标题滚出去一半 → 顶栏补上标题；滚回接近它 → 撤掉。带回差、动画期间不响应。
+  void _onScroll() {
+    // 吸顶判定与标题淡入是两件事：标题动画期间也要跟着更新。
+    _scheduleStuckSync();
+    if (_titleFade.isAnimating || !_scroll.hasClients) return;
+    final position = _scroll.position;
+    if (!position.hasContentDimensions) return;
+    final show = shouldShowTopBarTitle(
+      offset: position.pixels,
+      headerExtent: _nameExtent,
+      currentlyShown: _titleShown,
+      // 名字块还没完全滚出就补标题，别等它彻底离场。
+      revealRatio: _kTitleRevealRatio,
+    );
+    if (show == _titleShown) return;
+    setState(() => _titleShown = show);
+    show ? _titleFade.forward() : _titleFade.reverse();
+  }
+
+  /// 布局之后才知道「歌曲」标题滚到哪儿，所以每次滚动后补一帧再量（只挂一个）。
+  void _scheduleStuckSync() {
+    if (_stuckSyncScheduled) return;
+    _stuckSyncScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _stuckSyncScheduled = false;
+      _syncSongsHeaderStuck();
+    });
+  }
+
+  /// 「歌曲」标题贴住滚动区顶边时，用 Stack 里的吸顶副本接住它。
+  void _syncSongsHeaderStuck() {
+    if (!mounted) return;
+    final header = _songsHeaderKey.currentContext?.findRenderObject();
+    final viewport = _viewportKey.currentContext?.findRenderObject();
+    if (header is! RenderBox || viewport is! RenderBox) return;
+    if (!header.hasSize || !viewport.hasSize) return;
+    // 相对滚动区顶边的纵向位置：<= 0 表示已经没有余量，顶栏下方就是它。
+    final top = header.localToGlobal(Offset.zero, ancestor: viewport).dy;
+    final stuck = top <= 0.5;
+    if (stuck == _songsHeaderStuck) return;
+    setState(() => _songsHeaderStuck = stuck);
+  }
+
+  /// 左右淡出提示的宽度。
+  static const double _kAlbumFadeWidth = 32;
+
+  /// 顶栏标题的显示阈值 = 名字块高度 × 该比例（滚出一半就补标题）。
+  static const double _kTitleRevealRatio = 0.5;
+
+  /// 吸顶行落下的位移与时长：从顶栏下方滑进来，抹掉快速滚动时的瞬间切换。
+  static const double _kStuckSlideOffset = 8;
+  static const Duration _kStuckSlideDuration = Duration(milliseconds: 150);
+
+  /// 与队列上下边缘的淡出同一套：`surface` → 透明，`IgnorePointer` 不挡点击。
+  Widget _buildAlbumFade(
+    ThemeData theme, {
+    required bool atStart,
+    required bool visible,
+  }) {
+    return AnimatedOpacity(
+      opacity: visible ? 1 : 0,
+      duration: const Duration(milliseconds: 200),
+      curve: Curves.easeOut,
+      child: IgnorePointer(
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: atStart ? Alignment.centerLeft : Alignment.centerRight,
+              end: atStart ? Alignment.centerRight : Alignment.centerLeft,
+              colors: [
+                theme.colorScheme.surface,
+                theme.colorScheme.surface.withValues(alpha: 0),
+              ],
+            ),
+          ),
+          child: const SizedBox.expand(),
+        ),
+      ),
+    );
+  }
+
+  /// 专辑轨道左右两端是否还能滑（不溢出时两边都不提示）。
+  void _onAlbumScroll() {
+    if (!mounted || !_albumScroll.hasClients) return;
+    final position = _albumScroll.position;
+    if (!position.hasContentDimensions) return;
+    final moreLeft = position.pixels > 1;
+    final moreRight = position.pixels < position.maxScrollExtent - 1;
+    if (moreLeft == _albumMoreLeft && moreRight == _albumMoreRight) return;
+    setState(() {
+      _albumMoreLeft = moreLeft;
+      _albumMoreRight = moreRight;
+    });
+  }
+
+  /// 名字块高度随名字换行/字号变化，量到才算阈值。
+  void _measureName() {
+    if (!mounted) return;
+    final box = _nameKey.currentContext?.findRenderObject();
+    if (box is! RenderBox || !box.hasSize) return;
+    if (box.size.height == _nameExtent) return;
+    setState(() => _nameExtent = box.size.height);
   }
 
   @override
   Widget build(BuildContext context) {
     if (_loading) return const Center(child: CircularProgressIndicator());
 
-    // 有界滚动区含 ListTile(SongTile) 交互项，外包透明 Material + Clip.hardEdge
-    // 防止墨迹渗入上方标题区（项目约定）。
+    final theme = Theme.of(context);
+    // 名字块高度随换行/字号变化，首帧后量一次，作为顶栏标题的切换阈值。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _measureName();
+      // 轨道内容宽度要到首帧后才知道，用它决定左右淡出提示是否出现。
+      _onAlbumScroll();
+      _syncSongsHeaderStuck();
+    });
+
+    // 整页滚动：名字 → 专辑区块 → 歌曲区块 → 歌曲列表共用 _scroll，
+    // 顶部名字随内容滚出去，由顶栏标题补位。
     return Material(
       type: MaterialType.transparency,
       clipBehavior: Clip.hardEdge,
-      child: CustomScrollView(
-        slivers: [
-          // Albums section
-          if (_albums.isNotEmpty) ...[
-            SliverToBoxAdapter(
-              child: _SectionHeader(
-                title: context.l10n.artistSectionAlbums(_albums.length),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          KeyedSubtree(key: _viewportKey, child: _buildScrollView(theme)),
+          // 「歌曲」标题滚到顶栏下方就由这个副本接住，歌曲行从它后面滑过。
+          // 吸附瞬间从顶栏下方滑入 8px：快速滚动时看不见生硬的切换。
+          if (_songsHeaderStuck)
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              child: TweenAnimationBuilder<double>(
+                tween: Tween(begin: -_kStuckSlideOffset, end: 0),
+                duration: _kStuckSlideDuration,
+                curve: Curves.easeOutCubic,
+                builder: (context, dy, child) =>
+                    Transform.translate(offset: Offset(0, dy), child: child),
+                child: _buildSongsHeader(theme, sticky: true),
               ),
             ),
-            SliverToBoxAdapter(
-              child: Padding(
-                // 专辑卡片区域顶部留 5pt，与上方标题栏隔开
-                padding: const EdgeInsets.only(top: 5, left: 10),
-                child: Column(
-                  children: [
-                    SizedBox(
-                      // 高度 210：容纳封面 150 + 最多两行标题 + 年份行，年份不会被挤掉
-                      height: 210,
-                      child: ListView.builder(
-                        scrollDirection: Axis.horizontal,
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-                        itemCount: _albums.length,
-                        itemBuilder: (context, index) {
-                          final album = _albums[index];
-                          return _ArtistAlbumCard(album: album);
-                        },
-                      ),
-                    ),
-                    // 横向列表下方的空白区域，分隔专辑卡片与「歌曲」标题
-                    const SizedBox(height: 16),
-                  ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildScrollView(ThemeData theme) {
+    return CustomScrollView(
+      controller: _scroll,
+      slivers: [
+        // 顶部：歌手名（大标题）
+        SliverToBoxAdapter(
+          child: KeyedSubtree(
+            key: _nameKey,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(26, 36, 16, 24),
+              child: Semantics(
+                header: true,
+                child: Text(
+                  widget.artist.name,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  // 主视觉：比其余标题大一号、字重放轻。
+                  style: theme.textTheme.displayMedium?.copyWith(
+                    fontWeight: FontWeight.w100,
+                    letterSpacing: -1,
+                  ),
                 ),
               ),
             ),
-          ],
-
-          // Songs section
+          ),
+        ),
+        // Albums section
+        if (_albums.isNotEmpty) ...[
           SliverToBoxAdapter(
             child: _SectionHeader(
-              title: context.l10n.artistSectionSongs(_songs.length),
-              trailing: PlayAllButton(
-                onPlayAll: () =>
-                    ServiceLocator.player.playFromList(_songs, startIndex: 0),
+              title: context.l10n.artistSectionAlbums(_albums.length),
+            ),
+          ),
+          SliverToBoxAdapter(
+            child: Padding(
+              // 专辑卡片区域顶部留 5pt，与上方标题栏隔开；水平方向交给内层
+              // ListView 的 16pt，和歌曲行、区块标题同一条左边线。
+              padding: const EdgeInsets.only(top: 5),
+              child: Column(
+                children: [
+                  SizedBox(
+                    // 高度 240：容纳封面 180 + 最多两行标题 + 年份行，年份不会被挤掉
+                    height: 240,
+                    child: Stack(
+                      children: [
+                        Positioned.fill(
+                          child: ListView.builder(
+                            controller: _albumScroll,
+                            scrollDirection: Axis.horizontal,
+                            padding: const EdgeInsets.symmetric(horizontal: 28),
+                            itemCount: _albums.length,
+                            itemBuilder: (context, index) {
+                              final album = _albums[index];
+                              return _ArtistAlbumCard(album: album);
+                            },
+                          ),
+                        ),
+                        // 左右淡出提示：只在真能滑的那一侧出现（与队列上下
+                        // 边缘的淡出同一套做法）。
+                        Positioned(
+                          left: 0,
+                          top: 0,
+                          bottom: 0,
+                          width: _kAlbumFadeWidth,
+                          child: _buildAlbumFade(
+                            theme,
+                            atStart: true,
+                            visible: _albumMoreLeft,
+                          ),
+                        ),
+                        Positioned(
+                          right: 0,
+                          top: 0,
+                          bottom: 0,
+                          width: _kAlbumFadeWidth,
+                          child: _buildAlbumFade(
+                            theme,
+                            atStart: false,
+                            visible: _albumMoreRight,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  // 横向列表下方的空白区域，分隔专辑卡片与「歌曲」标题；
+                  // 区块标题的上内边距只留 8（吸顶时它要贴住顶栏），差额补在这里。
+                  const SizedBox(height: 28),
+                ],
               ),
             ),
           ),
-          SliverPadding(
-            // 与其他歌曲列表（音乐库/专辑详情/收藏/播放列表详情）一致：
-            // 16/4/16/16，否则当前播放行的高亮底色条宽窄不一。
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-            sliver: SliverList(
-              delegate: SliverChildBuilderDelegate((context, index) {
-                final song = _songs[index];
-                final player = ServiceLocator.player;
-                final isCurrent = song.id == player.currentSong?.id;
-                return SongTile(
-                  song: song,
-                  isCurrentSong: isCurrent,
-                  isPlaying: isCurrent && player.isPlaying,
-                  onTap: () => ServiceLocator.player.playFromList(
-                    _songs,
-                    startIndex: index,
-                  ),
-                  menuBuilder: (song) => songMenuItems(context.l10n, song),
-                  onMenuSelected: (song, value) async {
-                    await handleSongMenuAction(context, song, value);
-                    // 菜单动作不改变本页列表内容，无需重查。
-                  },
-                );
-              }, childCount: _songs.length),
-            ),
+        ],
+
+        // Songs section
+        SliverToBoxAdapter(
+          child: KeyedSubtree(
+            key: _songsHeaderKey,
+            child: _buildSongsHeader(theme),
           ),
+        ),
+        SliverPadding(
+          // 与其他歌曲列表（音乐库/专辑详情/收藏/播放列表详情）一致：
+          // 16/4/16/16，否则当前播放行的高亮底色条宽窄不一。
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+          sliver: SliverList(
+            delegate: SliverChildBuilderDelegate((context, index) {
+              final song = _songs[index];
+              final player = ServiceLocator.player;
+              final isCurrent = song.id == player.currentSong?.id;
+              return SongTile(
+                song: song,
+                isCurrentSong: isCurrent,
+                isPlaying: isCurrent && player.isPlaying,
+                onTap: () => ServiceLocator.player.playFromList(
+                  _songs,
+                  startIndex: index,
+                ),
+                menuBuilder: (song) => songMenuItems(context.l10n, song),
+                onMenuSelected: (song, value) async {
+                  await handleSongMenuAction(context, song, value);
+                  // 菜单动作不改变本页列表内容，无需重查。
+                },
+              );
+            }, childCount: _songs.length),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// 「歌曲」区块标题：展开态（滚动区里）与吸顶副本必须是同一份内容 + 同一套
+  /// 内边距，切换瞬间两者位置重合，看不出跳动。
+  Widget _buildSongsHeader(ThemeData theme, {bool sticky = false}) {
+    final header = _SectionHeader(
+      title: context.l10n.artistSectionSongs(_songs.length),
+      padding: _kSongsHeaderPadding,
+      trailing: PlayAllButton(
+        onPlayAll: () =>
+            ServiceLocator.player.playFromList(_songs, startIndex: 0),
+      ),
+    );
+    if (!sticky) return header;
+    // 不透明底色挡住从下面滑过的歌曲行，底部一条 hairline 与列表分开。
+    return Material(
+      color: theme.colorScheme.surface,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          header,
+          Divider(height: 1, color: theme.colorScheme.outlineVariant),
         ],
       ),
     );
   }
 }
 
+/// 「歌曲」标题（吸顶行）的内边距：展开态与吸顶副本必须一致，切换才无缝。
+const _kSongsHeaderPadding = EdgeInsets.fromLTRB(16, 8, 16, 8);
+
+/// 区块标题（专辑 / 歌曲）。左右内边距与歌曲行一致（16），标题不会比行首缩进多。
+/// 「歌曲」标题还要当吸顶行，上内边距压到 8 才能贴住顶栏。
 class _SectionHeader extends StatelessWidget {
   final String title;
+
+  /// 标题右侧的操作（「歌曲」区块放 [PlayAllButton]）。
   final Widget? trailing;
 
-  const _SectionHeader({required this.title, this.trailing});
+  final EdgeInsetsGeometry padding;
+
+  const _SectionHeader({
+    required this.title,
+    this.trailing,
+    this.padding = const EdgeInsets.fromLTRB(16, 20, 16, 8),
+  });
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(24, 16, 24, 8),
+      padding: padding,
       child: Row(
         children: [
           Expanded(
@@ -471,19 +768,19 @@ class _ArtistAlbumCard extends StatelessWidget {
           child: Padding(
             padding: const EdgeInsets.all(2),
             child: SizedBox(
-              width: 150,
+              width: 180,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   ClipRRect(
                     borderRadius: BorderRadius.circular(8),
                     child: SizedBox(
-                      width: 150,
-                      height: 150,
+                      width: 180,
+                      height: 180,
                       child: CachedAlbumArt(
                         albumArtFilePath: album.albumArtFilePath,
                         hasEmbeddedArt: album.albumArtFilePath != null,
-                        size: 150,
+                        size: 180,
                         borderRadius: 8,
                       ),
                     ),

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/database/database.dart';
 import '../../core/services/service_locator.dart';
+import '../../core/utils/duration_format.dart';
 import '../../core/utils/grid_layout.dart';
 import '../../core/utils/logger.dart';
 import '../../core/utils/memoized_filter.dart';
@@ -17,7 +18,6 @@ import '../../widgets/detail_header.dart';
 import '../../widgets/detail_top_bar.dart';
 import '../../widgets/morph_menu.dart';
 import '../../widgets/page_toolbar.dart';
-import '../../widgets/play_all_button.dart';
 import '../../widgets/search_empty_state.dart';
 import '../../widgets/song_tile.dart';
 import '../../widgets/toolbar_search_field.dart';
@@ -162,11 +162,11 @@ class _AlbumsPageState extends State<AlbumsPage> {
       child: GridView.builder(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
         gridDelegate: const SliverGridDelegateWithClampedExtent(
-          maxCrossAxisExtent: 200,
+          maxCrossAxisExtent: 260,
           minCrossAxisCount: 2,
           maxCrossAxisCount: 8,
-          mainAxisSpacing: 12,
-          crossAxisSpacing: 12,
+          mainAxisSpacing: 16,
+          crossAxisSpacing: 16,
           childAspectRatio: 0.76,
         ),
         itemCount: albums.length,
@@ -235,16 +235,36 @@ class _AlbumsPageState extends State<AlbumsPage> {
 
 // ─── Album Detail Page ─────────────────────────────────────
 
-class AlbumDetailPage extends StatelessWidget {
+class AlbumDetailPage extends StatefulWidget {
   final Album album;
 
   const AlbumDetailPage({super.key, required this.album});
 
   @override
+  State<AlbumDetailPage> createState() => _AlbumDetailPageState();
+}
+
+class _AlbumDetailPageState extends State<AlbumDetailPage> {
+  /// 折叠进度：0 = 展开（顶栏不显示标题，交给下方大标题），1 = 折叠。
+  final _titleOpacity = ValueNotifier<double>(0);
+
+  @override
+  void dispose() {
+    _titleOpacity.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: DetailTopBar(title: album.name),
-      body: _AlbumDetailContent(album: album),
+      appBar: DetailTopBar(
+        title: widget.album.name,
+        titleOpacity: _titleOpacity,
+      ),
+      body: _AlbumDetailContent(
+        album: widget.album,
+        titleOpacity: _titleOpacity,
+      ),
     );
   }
 }
@@ -252,7 +272,10 @@ class AlbumDetailPage extends StatelessWidget {
 class _AlbumDetailContent extends StatefulWidget {
   final Album album;
 
-  const _AlbumDetailContent({required this.album});
+  /// 顶栏标题透明度（折叠进度），由可折叠详情块写入。
+  final ValueNotifier<double> titleOpacity;
+
+  const _AlbumDetailContent({required this.album, required this.titleOpacity});
 
   @override
   State<_AlbumDetailContent> createState() => _AlbumDetailContentState();
@@ -266,6 +289,9 @@ class _AlbumDetailContentState extends State<_AlbumDetailContent> {
   bool _loading = true;
 
   StreamSubscription<List<Song>>? _songsSub;
+
+  /// 列表与可折叠详情块共用：滚过阈值即折叠详情块。
+  final _scroll = ScrollController();
 
   @override
   void initState() {
@@ -292,6 +318,7 @@ class _AlbumDetailContentState extends State<_AlbumDetailContent> {
   @override
   void dispose() {
     _songsSub?.cancel();
+    _scroll.dispose();
     super.dispose();
   }
 
@@ -331,21 +358,22 @@ class _AlbumDetailContentState extends State<_AlbumDetailContent> {
       builder: (context, _) {
         return Column(
           children: [
-            // Album header（底部 Material 阴影分隔列表区）
-            DetailHeader(
-              cover: CachedAlbumArt(
+            // 可折叠详情块：滚动后吸附成一行「歌曲数 · 总时长 + 播放全部」。
+            CollapsibleDetailHeader(
+              scrollController: _scroll,
+              progress: widget.titleOpacity,
+              coverBuilder: (size, radius) => CachedAlbumArt(
                 albumArtFilePath: widget.album.albumArtFilePath,
                 hasEmbeddedArt: widget.album.albumArtFilePath != null,
-                size: 140,
-                borderRadius: 12,
+                size: size,
+                borderRadius: radius,
               ),
               title: widget.album.name,
               subtitle: _albumSubtitle(context.l10n, widget.album),
-              info: context.l10n.albumSongCount(_songs.length),
-              action: PlayAllButton(
-                onPlayAll: () =>
-                    ServiceLocator.player.playFromList(_songs, startIndex: 0),
-              ),
+              year: widget.album.year,
+              info: detailInfoLabel(context.l10n, _songs),
+              onPlayAll: () =>
+                  ServiceLocator.player.playFromList(_songs, startIndex: 0),
             ),
             // Song list
             Expanded(
@@ -353,6 +381,7 @@ class _AlbumDetailContentState extends State<_AlbumDetailContent> {
                 type: MaterialType.transparency,
                 clipBehavior: Clip.hardEdge,
                 child: ListView.builder(
+                  controller: _scroll,
                   padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
                   itemCount: _rows.length,
                   itemBuilder: (context, index) {
@@ -409,12 +438,13 @@ class _DiscHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(0, 16, 0, 4),
+      padding: const EdgeInsets.fromLTRB(15, 26, 0, 8),
       child: Text(
-        'Disc $disc',
-        style: theme.textTheme.labelLarge?.copyWith(
-          color: theme.colorScheme.onSurfaceVariant,
-          fontWeight: FontWeight.w600,
+        'DISC $disc',
+        style: theme.textTheme.labelMedium?.copyWith(
+          color: theme.colorScheme.primary,
+          fontWeight: FontWeight.w700,
+          letterSpacing: 1.2,
         ),
       ),
     );
