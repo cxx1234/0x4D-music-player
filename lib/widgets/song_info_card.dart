@@ -7,15 +7,30 @@ import '../core/database/database.dart';
 import '../core/utils/display_format.dart';
 import '../l10n/l10n.dart';
 import 'cached_album_art.dart';
+import 'card_surface.dart';
 import 'text_link.dart';
 
 /// 纵排封面占内容宽度的比例。
 const double kSongInfoCoverFactor = 0.8;
 
-/// 纵排封面的最小尺寸（沿用原来的 380）：低于该尺寸改用横排。
+/// 纵排封面的**首选**尺寸基准（宽度主导时不低于它）。
 ///
-/// 纵排所需的最低内容高度 = 本值 + [kSongInfoVerticalTextHeight]（548）。
+/// 注意它只决定“宽裕时的封面大小”，不再是转横排的下限 —— 高度不够时封面
+/// 可以一路收到纵排下限（宽版 [kWideInfoMinVerticalCover] / 窄版
+/// [kNarrowInfoMinVerticalCover]），见下面的解析函数。
 const double kSongInfoMinCover = 380;
+
+/// 窄版（信息卡占满窗口）纵排封面能缩到的最小尺寸：低于它才改用横排。
+///
+/// 窄窗里竖排卡片是整窗居中的，封面再小会显得很迷你，所以沿用原来的 380。
+/// 最低内容高 = 380 + [kSongInfoVerticalTextHeight]（552）。
+const double kNarrowInfoMinVerticalCover = 380;
+
+/// 宽版（信息卡在左侧信息列）纵排封面的最小尺寸。
+///
+/// 信息列宽度固定（`max(500, 窗口 × 0.4)`），矮窗口下按 380 会直接掉进
+/// “168 小封面横排”，所以放宽到 240。最低内容高 = 240 + 172（412）。
+const double kWideInfoMinVerticalCover = 240;
 
 /// 横排封面占内容宽度的比例。
 const double kSongInfoHorizontalCoverFactor = 0.4;
@@ -27,8 +42,8 @@ const double kSongInfoMinHorizontalCover = 120;
 const double kSongInfoCompactCover = 48;
 
 /// 纵排封面下方文本区的估算高度：
-/// 32（间距）+ 64（标题最多 2 行）+ 4 + 48（操作行）+ 4 + 16（元信息）。
-const double kSongInfoVerticalTextHeight = 168;
+/// 32（间距）+ 64（标题最多 2 行）+ 4 + 48（操作行）+ 4 + 20（元信息行，编码胶囊）。
+const double kSongInfoVerticalTextHeight = 172;
 
 /// 信息卡形态。
 enum SongInfoCardForm { vertical, horizontal, compact }
@@ -45,14 +60,18 @@ class SongInfoCardLayout {
 /// 解析信息卡形态与封面尺寸（卡片与播放页共用的唯一出处）。
 ///
 /// [contentWidth] / [contentHeight] 是卡片可用的内容区（已扣除页面内边距）。
-/// - 纵排：高度充足时取原来的尺寸（`max(宽度 × 0.8, 380)`，不设上限）；
-///   高度不足时从该尺寸向下收缩，但不再低于 [kSongInfoMinCover] —— 低于它就
-///   改用横排（因此纵排至少需要 `380 + 168` 的内容高度）。
+/// [isWideLayout] 区分播放页的宽版（信息卡在左栏）与窄版（占满窗口）。
+/// - 纵排：高度充足时取宽度主导尺寸（`max(宽度 × 0.8, [kSongInfoMinCover])`，
+///   不设上限）；高度不足时向下收缩，下限是宽版 [kWideInfoMinVerticalCover] /
+///   窄版 [kNarrowInfoMinVerticalCover] —— 低于它才改用横排。
 /// - 横排：封面同样受内容高度钳制，极矮时保底 [kSongInfoMinHorizontalCover]。
 SongInfoCardLayout resolveSongInfoCardLayout({
   required double contentWidth,
   required double contentHeight,
   bool compact = false,
+
+  /// 宽版（信息卡在左栏）用更低的纵排下限，窄版沿用 [kNarrowInfoMinVerticalCover]。
+  bool isWideLayout = false,
 }) {
   if (compact) {
     return const SongInfoCardLayout(
@@ -70,7 +89,10 @@ SongInfoCardLayout resolveSongInfoCardLayout({
   final verticalCover = math
       .min(widthDriven, contentHeight - kSongInfoVerticalTextHeight)
       .floorToDouble();
-  if (verticalCover >= kSongInfoMinCover) {
+  final minVerticalCover = isWideLayout
+      ? kWideInfoMinVerticalCover
+      : kNarrowInfoMinVerticalCover;
+  if (verticalCover >= minVerticalCover) {
     return SongInfoCardLayout(
       form: SongInfoCardForm.vertical,
       coverSize: verticalCover,
@@ -143,13 +165,60 @@ class SongInfoCard extends StatelessWidget {
     color: theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.6),
   );
 
-  String get _metaText {
-    final parts = <String>[
-      ?formatFileType(fileTypeLabel(song.fileName), song.codec),
+  /// 文件信息行：编码（胶囊，靠左）+ 采样率 / 位深（靠右）。
+  Widget? _buildMetaRow() {
+    final codec = formatFileType(fileTypeLabel(song.fileName), song.codec);
+    final specs = [
       ?formatSampleRate(song.sampleRate),
       ?formatBitDepth(song.bitDepth),
-    ];
-    return parts.join(' | ');
+    ].join(' | ');
+    if (codec == null && specs.isEmpty) return null;
+    return Row(
+      children: [
+        if (codec != null) _buildCodecCapsule(codec),
+        if (specs.isNotEmpty) ...[
+          if (codec != null) const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              specs,
+              style: _metaStyle,
+              textAlign: TextAlign.end,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  /// 信息行连同前置留白；没有内容时返回零尺寸占位（不占高度）。
+  Widget _buildMetaBlock() {
+    final row = _buildMetaRow();
+    if (row == null) return const SizedBox.shrink();
+    return Padding(padding: const EdgeInsets.only(top: 12), child: row);
+  }
+
+  /// 编码胶囊：浅填充、无描边、字色比正文更淡（比右侧规格略强一点）。
+  Widget _buildCodecCapsule(String text) {
+    final scheme = theme.colorScheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      decoration: BoxDecoration(
+        // 用 onSurface 的低透明度做薄底：浅色主题下 surfaceContainer* 与底片
+        // 太接近（胶囊会消失），而 onSurface 的淡色薄层在深浅主题都看得见。
+        color: scheme.onSurface.withValues(alpha: 0.07),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        text,
+        style: _metaStyle?.copyWith(
+          color: scheme.onSurfaceVariant.withValues(alpha: 0.7),
+        ),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+    );
   }
 
   bool get _canOpenAlbum =>
@@ -163,30 +232,52 @@ class SongInfoCard extends StatelessWidget {
       size: size,
       borderRadius: radius,
     );
-    if (!_canOpenAlbum) return art;
-    return _HoverableCover(radius: radius, onTap: onOpenAlbum, child: art);
+    // 封面压在页面（现在是底片）上：底部三条无 blur 实线，与卡片/底栏同一套。
+    final cover = DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(radius),
+        boxShadow: bottomDropShadow(theme.colorScheme),
+      ),
+      child: art,
+    );
+    if (!_canOpenAlbum) return cover;
+    return _HoverableCover(radius: radius, onTap: onOpenAlbum, child: cover);
   }
 
-  /// 歌手 · 专辑（可点击，横向排列，短文本自适应/长文本省略）。
+  /// 歌手 · 专辑（可点击，横向排列）。
+  ///
+  /// 歌手最多占一半宽，剩下的**全部**给专辑 —— 专辑因此能一路延伸到
+  /// like / more 之前，而不是和歌手平分后被提前截断（平分时短歌手会白留半行）。
   Widget _buildArtistAlbum({TextStyle? style}) {
     final s = style ?? _subtitleStyle;
     final artist = song.artist?.trim() ?? '';
     final album = song.album?.trim() ?? '';
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (artist.isNotEmpty)
-          Flexible(
-            fit: FlexFit.loose,
-            child: TextLink(text: artist, style: s, onTap: onOpenArtist),
-          ),
-        if (artist.isNotEmpty && album.isNotEmpty) Text(' · ', style: s),
-        if (album.isNotEmpty)
-          Flexible(
-            fit: FlexFit.loose,
-            child: TextLink(text: album, style: s, onTap: onOpenAlbum),
-          ),
-      ],
+    if (artist.isEmpty && album.isEmpty) return const SizedBox.shrink();
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final artistCap = constraints.maxWidth.isFinite
+            ? constraints.maxWidth * 0.5
+            : double.infinity;
+        return Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (artist.isNotEmpty)
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: artistCap),
+                child: TextLink(text: artist, style: s, onTap: onOpenArtist),
+              ),
+            if (artist.isNotEmpty && album.isNotEmpty) Text(' · ', style: s),
+            if (album.isNotEmpty)
+              Expanded(
+                // 链接只按文字宽度绘制（悬停底色不会铺满整段剩余空间）。
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextLink(text: album, style: s, onTap: onOpenAlbum),
+                ),
+              ),
+          ],
+        );
+      },
     );
   }
 
@@ -279,15 +370,7 @@ class SongInfoCard extends StatelessWidget {
           _buildArtistAlbum(style: subtitleStyle),
         ],
         if (!compact) ...[
-          if (_metaText.isNotEmpty) ...[
-            const SizedBox(height: 4),
-            Text(
-              _metaText,
-              style: _metaStyle,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ],
+          _buildMetaBlock(),
           const SizedBox(height: 12),
           _buildActions(context),
         ],
@@ -346,15 +429,7 @@ class SongInfoCard extends StatelessWidget {
                     _buildActions(context),
                   ],
                 ),
-                if (_metaText.isNotEmpty) ...[
-                  const SizedBox(height: 4),
-                  Text(
-                    _metaText,
-                    style: _metaStyle,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ],
+                _buildMetaBlock(),
               ],
             ),
           ),

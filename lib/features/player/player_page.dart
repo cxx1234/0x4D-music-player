@@ -12,7 +12,9 @@ import '../../core/models/lyric_text_size.dart';
 import '../../core/services/lyrics_view_model.dart';
 import '../../core/services/service_locator.dart';
 import '../../l10n/l10n.dart';
+import '../../widgets/blurred_cover_backdrop.dart';
 import '../../widgets/bottom_bar_reveal.dart';
+import '../../widgets/card_surface.dart';
 import '../../widgets/player_bar.dart';
 import '../../widgets/song_info_card.dart';
 import '../album/album_page.dart';
@@ -83,6 +85,17 @@ const EdgeInsets _kNarrowInfoPadding = EdgeInsets.symmetric(
   horizontal: 32,
   vertical: 24,
 );
+
+/// 整页底片的解码宽度上限（物理像素）：σ=48 之后看不出差别，省内存。
+const int _kPlayerBackdropDecodeWidth = 720;
+
+/// 整页底片的 scrim：上浅下深 —— 顶部留色彩，歌词/队列区回落到接近中性，
+/// 正文小字与歌词在任何封面上都有对比度。
+const List<double> _kPlayerBackdropScrimStops = [0.0, 0.55, 1.0];
+const List<double> _kPlayerBackdropScrimAlphas = [0.68, 0.82, 0.95];
+
+/// macOS 红绿灯压在底片上的顶部压暗高度（与歌手页 hero 同一套做法）。
+const double _kPlayerBackdropTopScrim = 16;
 
 /// 宽模式下信息卡宽度：最窄 [_kMinInfoCardWidth]，最宽为窗口全宽的
 /// [_kInfoCardFactor]。
@@ -190,90 +203,98 @@ class _PlayerPageState extends State<PlayerPage> {
       preferredSize: Size.fromHeight(
         kToolbarHeight + layoutConfig.playerTopBarTopReserve,
       ),
-      child: _lift(Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          // 顶部红绿灯预留区（macOS 45，其余 0）。
-          SizedBox(height: layoutConfig.playerTopBarTopReserve),
-          AppBar(
-            toolbarHeight: kToolbarHeight,
-            leading: IconButton(
-              icon: _CollapseArrow(reveal: widget.reveal),
-              tooltip: context.l10n.playerCollapse,
-              onPressed: () => Navigator.of(context).pop(),
-            ),
-            title: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(Icons.music_note_rounded),
+      child: _lift(
+        Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // 顶部红绿灯预留区（macOS 45，其余 0）。
+            SizedBox(height: layoutConfig.playerTopBarTopReserve),
+            AppBar(
+              toolbarHeight: kToolbarHeight,
+              // 透明顶栏：底片从窗口顶铺下来，这里不盖实色。
+              backgroundColor: Colors.transparent,
+              surfaceTintColor: Colors.transparent,
+              elevation: 0,
+              scrolledUnderElevation: 0,
+              leading: IconButton(
+                icon: _CollapseArrow(reveal: widget.reveal),
+                tooltip: context.l10n.playerCollapse,
+                onPressed: () => Navigator.of(context).pop(),
+              ),
+              title: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.music_note_rounded),
+                  const SizedBox(width: 8),
+                  // 字号与 DetailTopBar 标题一致（titleMedium）。
+                  Text(
+                    context.l10n.playerNowPlaying,
+                    style: theme.textTheme.titleMedium,
+                  ),
+                ],
+              ),
+              centerTitle: false,
+              actions: [
+                if (narrow) ...[
+                  // 窄模式：切换歌词/播放队列（选中高亮 + 图标换关闭，再点退出）
+                  _AppBarTab(
+                    icon: Icons.lyrics_rounded,
+                    label: context.l10n.playerLyricsTab,
+                    selected: _narrowTab == NarrowTab.lyrics,
+                    closeWhenSelected: true,
+                    onTap: () => setState(() {
+                      final cur = widget.uiState.narrowTab;
+                      widget.uiState.narrowTab = cur == NarrowTab.lyrics
+                          ? NarrowTab.player
+                          : NarrowTab.lyrics;
+                    }),
+                  ),
+                  _AppBarTab(
+                    icon: Icons.queue_music_rounded,
+                    label: context.l10n.playerQueueTab,
+                    iconSize: 24,
+                    selected: _narrowTab == NarrowTab.queue,
+                    closeWhenSelected: true,
+                    onTap: () => setState(() {
+                      final cur = widget.uiState.narrowTab;
+                      if (cur == NarrowTab.queue) {
+                        widget.uiState.narrowTab = NarrowTab.player;
+                      } else {
+                        // 从播放器/歌词切到队列：让队列打开后若当前项不在视口则自动定位。
+                        _locateOnQueueOpen = true;
+                        widget.uiState.narrowTab = NarrowTab.queue;
+                      }
+                    }),
+                  ),
+                ] else ...[
+                  // 宽模式：切换右栏内容（选中高亮 + 显示文字）
+                  _AppBarTab(
+                    icon: Icons.lyrics_rounded,
+                    label: context.l10n.playerLyricsTab,
+                    selected: !_showQueue,
+                    onTap: () =>
+                        setState(() => widget.uiState.showQueue = false),
+                  ),
+                  _AppBarTab(
+                    icon: Icons.queue_music_rounded,
+                    label: context.l10n.playerQueueTab,
+                    iconSize: 24,
+                    selected: _showQueue,
+                    onTap: () => setState(() {
+                      if (!widget.uiState.showQueue) {
+                        // 从歌词切到队列：让队列打开后若当前项不在视口则自动定位。
+                        _locateOnQueueOpen = true;
+                      }
+                      widget.uiState.showQueue = true;
+                    }),
+                  ),
+                ],
                 const SizedBox(width: 8),
-                // 字号与 DetailTopBar 标题一致（titleMedium）。
-                Text(
-                  context.l10n.playerNowPlaying,
-                  style: theme.textTheme.titleMedium,
-                ),
               ],
             ),
-            centerTitle: false,
-            actions: [
-              if (narrow) ...[
-                // 窄模式：切换歌词/播放队列（选中高亮 + 图标换关闭，再点退出）
-                _AppBarTab(
-                  icon: Icons.lyrics_rounded,
-                  label: context.l10n.playerLyricsTab,
-                  selected: _narrowTab == NarrowTab.lyrics,
-                  closeWhenSelected: true,
-                  onTap: () => setState(() {
-                    final cur = widget.uiState.narrowTab;
-                    widget.uiState.narrowTab = cur == NarrowTab.lyrics
-                        ? NarrowTab.player
-                        : NarrowTab.lyrics;
-                  }),
-                ),
-                _AppBarTab(
-                  icon: Icons.queue_music_rounded,
-                  label: context.l10n.playerQueueTab,
-                  iconSize: 24,
-                  selected: _narrowTab == NarrowTab.queue,
-                  closeWhenSelected: true,
-                  onTap: () => setState(() {
-                    final cur = widget.uiState.narrowTab;
-                    if (cur == NarrowTab.queue) {
-                      widget.uiState.narrowTab = NarrowTab.player;
-                    } else {
-                      // 从播放器/歌词切到队列：让队列打开后若当前项不在视口则自动定位。
-                      _locateOnQueueOpen = true;
-                      widget.uiState.narrowTab = NarrowTab.queue;
-                    }
-                  }),
-                ),
-              ] else ...[
-                // 宽模式：切换右栏内容（选中高亮 + 显示文字）
-                _AppBarTab(
-                  icon: Icons.lyrics_rounded,
-                  label: context.l10n.playerLyricsTab,
-                  selected: !_showQueue,
-                  onTap: () => setState(() => widget.uiState.showQueue = false),
-                ),
-                _AppBarTab(
-                  icon: Icons.queue_music_rounded,
-                  label: context.l10n.playerQueueTab,
-                  iconSize: 24,
-                  selected: _showQueue,
-                  onTap: () => setState(() {
-                    if (!widget.uiState.showQueue) {
-                      // 从歌词切到队列：让队列打开后若当前项不在视口则自动定位。
-                      _locateOnQueueOpen = true;
-                    }
-                    widget.uiState.showQueue = true;
-                  }),
-                ),
-              ],
-              const SizedBox(width: 8),
-            ],
-          ),
-        ],
-      )),
+          ],
+        ),
+      ),
     );
   }
 
@@ -285,125 +306,145 @@ class _PlayerPageState extends State<PlayerPage> {
       builder: (context, constraints) {
         final narrow = constraints.maxWidth < _kWideBreakpoint;
 
-        return Scaffold(
-          appBar: _buildAppBar(theme, narrow),
-          body: ListenableBuilder(
-            listenable: _viewModel,
-            builder: (context, _) {
-              final song = _viewModel.currentSong;
+        // 底色 / 底片 / 透明 Scaffold 三层：底片常驻（含顶栏区域），
+        // 正文与底部控制带的层级、内边距都不变。
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            ColoredBox(color: theme.colorScheme.surface),
+            const _PlayerBackdrop(),
+            Scaffold(
+              backgroundColor: Colors.transparent,
+              appBar: _buildAppBar(theme, narrow),
+              body: ListenableBuilder(
+                listenable: _viewModel,
+                builder: (context, _) {
+                  final song = _viewModel.currentSong;
 
-              // ── Empty state ────────────────────────────
-              if (song == null) {
-                return _lift(Center(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(
-                        Icons.music_note_rounded,
-                        size: 120,
-                        color: theme.colorScheme.primary,
-                      ),
-                      const SizedBox(height: 24),
-                      Text(
-                        context.l10n.nowPlayingNotPlaying,
-                        style: theme.textTheme.headlineMedium,
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        context.l10n.playerPickSongToStart,
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
+                  // ── Empty state ────────────────────────────
+                  if (song == null) {
+                    return _lift(
+                      Center(
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(
+                              Icons.music_note_rounded,
+                              size: 120,
+                              color: theme.colorScheme.primary,
+                            ),
+                            const SizedBox(height: 24),
+                            Text(
+                              context.l10n.nowPlayingNotPlaying,
+                              style: theme.textTheme.headlineMedium,
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              context.l10n.playerPickSongToStart,
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                    ],
-                  ),
-                ));
-              }
+                    );
+                  }
 
-              // ── 窄模式：播放器 / 歌词·队列（整体淡入淡出过渡）──
-              if (narrow) {
-                return _lift(AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 300),
-                  switchInCurve: Curves.easeOutCubic,
-                  switchOutCurve: Curves.easeInCubic,
-                  child: _narrowTab == NarrowTab.player
-                      ? KeyedSubtree(
-                          key: const ValueKey('player'),
-                          child: _buildNarrowPlayer(context, theme, song),
-                        )
-                      : KeyedSubtree(
-                          key: const ValueKey('lyricsqueue'),
-                          child: _buildNarrowLyricsQueue(context, theme, song),
-                        ),
-                ));
-              }
-
-              // ── 宽模式：信息卡（纵排）| 队列/歌词。底部全宽播放条已抽到
-              //    Scaffold.bottomNavigationBar（SnackBar 会自动顶到其上方）。──
-              return _lift(Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  SizedBox(
-                    width: wideInfoCardWidth(constraints.maxWidth),
-                    child: _buildWideInfo(context, theme, song),
-                  ),
-                  Expanded(
-                    child: _deferUntilRevealed(
-                      _RightPanel(
-                        viewModel: _viewModel,
-                        theme: theme,
-                        showQueue: _showQueue,
-                        uiState: widget.uiState,
-                        locateOnOpen: _locateOnQueueOpen,
-                        lyricsController: _lyrics.controller,
-                        hasTranslation: _lyrics.hasTranslationNotifier,
-                        lyricsLoadState: _lyrics.loadStateNotifier,
-                        onToggleTranslation: _toggleTranslation,
-                        onTextSizeChanged: _onTextSizeChanged,
-                        onLineTap: _handleLyricLineTap,
-                        onOpenSettings: _openLyricsSettings,
+                  // ── 窄模式：播放器 / 歌词·队列（整体淡入淡出过渡）──
+                  if (narrow) {
+                    return _lift(
+                      AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 300),
+                        switchInCurve: Curves.easeOutCubic,
+                        switchOutCurve: Curves.easeInCubic,
+                        child: _narrowTab == NarrowTab.player
+                            ? KeyedSubtree(
+                                key: const ValueKey('player'),
+                                child: _buildNarrowPlayer(context, theme, song),
+                              )
+                            : KeyedSubtree(
+                                key: const ValueKey('lyricsqueue'),
+                                child: _buildNarrowLyricsQueue(
+                                  context,
+                                  theme,
+                                  song,
+                                ),
+                              ),
                       ),
+                    );
+                  }
+
+                  // ── 宽模式：信息卡（纵排）| 队列/歌词。底部全宽播放条已抽到
+                  //    Scaffold.bottomNavigationBar（SnackBar 会自动顶到其上方）。──
+                  return _lift(
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        SizedBox(
+                          width: wideInfoCardWidth(constraints.maxWidth),
+                          child: _buildWideInfo(context, theme, song),
+                        ),
+                        Expanded(
+                          child: _deferUntilRevealed(
+                            _RightPanel(
+                              viewModel: _viewModel,
+                              theme: theme,
+                              showQueue: _showQueue,
+                              uiState: widget.uiState,
+                              locateOnOpen: _locateOnQueueOpen,
+                              lyricsController: _lyrics.controller,
+                              hasTranslation: _lyrics.hasTranslationNotifier,
+                              lyricsLoadState: _lyrics.loadStateNotifier,
+                              onToggleTranslation: _toggleTranslation,
+                              onTextSizeChanged: _onTextSizeChanged,
+                              onLineTap: _handleLyricLineTap,
+                              onOpenSettings: _openLyricsSettings,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-                  ),
-                ],
-              ));
-            },
-          ),
-          // 底部全宽播放条挂在 Scaffold.bottomNavigationBar：SnackBar(fixed)
-          // 会被自动顶到播放条上方，不再遮挡播放控制/进度/音量。
-          bottomNavigationBar: ListenableBuilder(
-            listenable: _viewModel,
-            builder: (context, _) {
-              // 空态（无可播歌曲）不显示播放条。
-              if (_viewModel.currentSong == null) {
-                return const SizedBox.shrink();
-              }
-              // 底色单独兜一层不参与淡出：`PlayerBar` 自己的 Material 也会被
-              // 一起淡掉，露出后面列表（收起时特别明显）。两层同色，视觉一致。
-              final surface = ColoredBox(
-                color: theme.colorScheme.surfaceContainerLow,
-                child: PlayerBar(
-                  key: widget.bottomBarKey,
-                  player: ServiceLocator.player,
-                  theme: theme,
-                  onSeek: _viewModel.seek,
-                  compact: narrow,
-                  // 快捷键/媒体键切歌、播放暂停时让对应按钮也亮一下。
-                  pulses: ServiceLocator.feedback.pulses,
-                ),
-              );
-              final reveal = widget.reveal;
-              if (reveal == null) return surface;
-              return ValueListenableBuilder<double>(
-                valueListenable: reveal,
-                child: surface,
-                builder: (context, value, child) => Opacity(
-                  opacity: BottomBarReveal.bandContentOpacity(value),
-                  child: child,
-                ),
-              );
-            },
-          ),
+                  );
+                },
+              ),
+              // 底部全宽播放条挂在 Scaffold.bottomNavigationBar：SnackBar(fixed)
+              // 会被自动顶到播放条上方，不再遮挡播放控制/进度/音量。
+              bottomNavigationBar: ListenableBuilder(
+                listenable: _viewModel,
+                builder: (context, _) {
+                  // 空态（无可播歌曲）不显示播放条。
+                  if (_viewModel.currentSong == null) {
+                    return const SizedBox.shrink();
+                  }
+                  // 底色单独兜一层不参与淡出：`PlayerBar` 自己的 Material 也会被
+                  // 一起淡掉，露出后面列表（收起时特别明显）。两层同色，视觉一致。
+                  final surface = ColoredBox(
+                    color: theme.colorScheme.surfaceContainerLow,
+                    child: PlayerBar(
+                      key: widget.bottomBarKey,
+                      player: ServiceLocator.player,
+                      theme: theme,
+                      onSeek: _viewModel.seek,
+                      compact: narrow,
+                      // 快捷键/媒体键切歌、播放暂停时让对应按钮也亮一下。
+                      pulses: ServiceLocator.feedback.pulses,
+                    ),
+                  );
+                  final reveal = widget.reveal;
+                  if (reveal == null) return surface;
+                  return ValueListenableBuilder<double>(
+                    valueListenable: reveal,
+                    child: surface,
+                    builder: (context, value, child) => Opacity(
+                      opacity: BottomBarReveal.bandContentOpacity(value),
+                      child: child,
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
         );
       },
     );
@@ -419,6 +460,8 @@ class _PlayerPageState extends State<PlayerPage> {
         final layout = resolveSongInfoCardLayout(
           contentWidth: constraints.maxWidth - _kWideInfoPadding.horizontal,
           contentHeight: constraints.maxHeight - _kWideInfoPadding.vertical,
+          // 宽版信息列窄而高，矮窗口下用更低的纵排下限（240 而不是 380）。
+          isWideLayout: true,
         );
 
         final card = _buildSongInfoCard(
@@ -435,10 +478,7 @@ class _PlayerPageState extends State<PlayerPage> {
           child: ConstrainedBox(
             constraints: BoxConstraints(minHeight: constraints.maxHeight),
             child: Center(
-              child: Padding(
-                padding: _kWideInfoPadding,
-                child: card,
-              ),
+              child: Padding(padding: _kWideInfoPadding, child: card),
             ),
           ),
         );
@@ -654,6 +694,94 @@ class _PlayerPageState extends State<PlayerPage> {
         offset: Offset(0, BottomBarReveal.contentLiftFor(value)),
         child: RepaintBoundary(child: child),
       ),
+    );
+  }
+}
+
+// ─── 整页底片：当前曲目封面的静态模糊层 ──────────────────
+
+/// 播放页整页底片：封面模糊 + 上浅下深的 surface scrim。
+///
+/// 只订低频的 `currentSongNotifier`（切歌 / 播放态），不扩大会重建的页面子树；
+/// 底片本身静态，外层 [RepaintBoundary] 保证歌词动画重绘时不连带重算模糊。
+class _PlayerBackdrop extends StatelessWidget {
+  const _PlayerBackdrop();
+
+  @override
+  Widget build(BuildContext context) {
+    if (!ServiceLocator.isReady) return const SizedBox.shrink();
+    final player = ServiceLocator.player;
+    return RepaintBoundary(
+      child: ListenableBuilder(
+        listenable: player.currentSongNotifier,
+        builder: (context, _) {
+          final artPath = player.currentSong?.albumArtFilePath;
+          if (artPath == null) return const SizedBox.shrink();
+          return _PlayerBackdropLayers(artPath: artPath);
+        },
+      ),
+    );
+  }
+}
+
+class _PlayerBackdropLayers extends StatelessWidget {
+  const _PlayerBackdropLayers({required this.artPath});
+
+  final String artPath;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        BlurredCoverBackdrop(
+          artPath: artPath,
+          // 透明度全交给下面这层渐变，组件自身不再单铺一层 scrim。
+          scrim: Colors.transparent,
+          maxDecodeWidth: _kPlayerBackdropDecodeWidth,
+        ),
+        DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                for (final alpha in _kPlayerBackdropScrimAlphas)
+                  scheme.surface.withValues(alpha: alpha),
+              ],
+              stops: _kPlayerBackdropScrimStops,
+            ),
+          ),
+        ),
+        // 顶栏压着的 16px 再压暗一点，让 macOS 红绿灯看得见。
+        if (layoutConfig.playerTopBarTopReserve > 0)
+          Positioned(
+            left: 0,
+            right: 0,
+            top: 0,
+            height: _kPlayerBackdropTopScrim,
+            child: IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      Colors.black.withValues(
+                        alpha: theme.brightness == Brightness.dark
+                            ? 0.18
+                            : 0.10,
+                      ),
+                      Colors.transparent,
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
     );
   }
 }
@@ -986,48 +1114,55 @@ class _AppBarTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final radius = BorderRadius.circular(20);
     // 未选中=仅图标+tooltip；选中=高亮 + 图标换「关闭」（可选）+ 文本（再点退出）。
     final displayIcon = closeWhenSelected && selected ? Icons.close : icon;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 4),
-      child: Material(
-        color: selected
-            ? theme.colorScheme.primaryContainer
-            : Colors.transparent,
-        borderRadius: BorderRadius.circular(20),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(20),
-          onTap: onTap,
-          child: Tooltip(
-            message: closeWhenSelected && selected
-                ? context.l10n.commonClose
-                : label,
-            child: SizedBox(
-              // 固定墨迹高度（不随图标尺寸变化）。
-              height: 36,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      displayIcon,
-                      size: iconSize,
-                      color: selected
-                          ? theme.colorScheme.onPrimaryContainer
-                          : theme.colorScheme.onSurfaceVariant,
-                    ),
-                    if (selected) ...[
-                      const SizedBox(width: 6),
-                      Text(
-                        label,
-                        style: theme.textTheme.labelLarge?.copyWith(
-                          color: theme.colorScheme.onPrimaryContainer,
-                          fontWeight: FontWeight.w600,
-                        ),
+      // 不描边；投影只给选中态 —— 未选中保持轻，两个胶囊不会都浮在底片上。
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: selected ? scheme.primaryContainer : null,
+          borderRadius: radius,
+          boxShadow: selected ? bottomDropShadow(scheme) : null,
+        ),
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            borderRadius: radius,
+            onTap: onTap,
+            child: Tooltip(
+              message: closeWhenSelected && selected
+                  ? context.l10n.commonClose
+                  : label,
+              child: SizedBox(
+                // 固定墨迹高度（不随图标尺寸变化）。
+                height: 36,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        displayIcon,
+                        size: iconSize,
+                        color: selected
+                            ? theme.colorScheme.onPrimaryContainer
+                            : theme.colorScheme.onSurfaceVariant,
                       ),
+                      if (selected) ...[
+                        const SizedBox(width: 6),
+                        Text(
+                          label,
+                          style: theme.textTheme.labelLarge?.copyWith(
+                            color: theme.colorScheme.onPrimaryContainer,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
               ),
             ),

@@ -541,6 +541,20 @@
   APE」，改动或被上游 merge 覆盖时先看 `lib/src/parser.dart` 顶部这段分支，
   别把标签检测放回容器检测前面。
 
+### C20. 2026-11-30 `ShaderMask` 的 shaderCallback 传 tear-off 时，状态变了却不重绘
+
+- **症状**：队列的上下边缘淡出（`ShaderMask` + `_topFaded/_bottomFaded`）打开后不出现，
+  鼠标移进列表、某一行因 hover 重绘时才“突然”出现；`setState` 后状态本身是对的。
+- **根因**：`RenderShaderMask` 的 setter 是
+  `if (_shaderCallback == value) return;` —— 相等就**不 `markNeedsPaint`**。
+  实例方法的 tear-off 在多次 build 之间 `==`，于是每次重建 `ShaderMask` 都被判成
+  “没变化”，一直复用旧 shader；只有 mask 的内容层因别的原因重新栅格化时才顺带用上新值。
+- **修法**：每次 build 传**新闭包**，并把依赖显式作为参数：
+  `shaderCallback: (rect) => _buildEdgeFadeShader(rect, _topFaded, _bottomFaded)`。
+- **护栏**：`queue_view.dart` 中 `_buildEdgeFadeShader` 调用处的注释。
+- **复发提示**：凡是 `ShaderMask` / 任何“回调只在状态里变、widget 本身没有其他变化”
+  的 setter，先看它是不是做了相等短路；命中就改用每次新建的闭包。
+
 ## D. 领域事故索引（细节留在原文档）
 
 | 症状 | 出处 |

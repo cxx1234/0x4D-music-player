@@ -7,6 +7,46 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.4] - 2026-11-30
+
+### Added
+- The Now Playing page paints a blurred copy of the current cover behind the
+  whole page, app bar included; the app bar turns transparent and the bottom
+  control band stays opaque. A top-to-bottom surface scrim (0.68 / 0.82 / 0.95)
+  keeps the bar and info block tinted while the lyrics and queue areas fall back
+  to near-neutral, so every text colour stays on the theme palette instead of
+  needing an adaptive hero-style tint. The backdrop decodes the cover at most
+  720px wide (the 48px blur hides the rest) and sits in a `RepaintBoundary`, so
+  it rasterises once per track rather than on every lyric frame.
+- The lyrics toolbar (title, translation, text size, settings) now fades in only
+  while the pointer is over the lyrics card, matching the hover-only scrollbar.
+  The hidden state ignores the pointer and keyboard focus, the text-size menu
+  pins it open, and touch platforms keep it always visible. It also paints no
+  background, so the page backdrop shows through untouched.
+
+### Changed
+- The info card cover carries the same three-hairline bottom shadow as cards and
+  the bottom band, and the file info row splits the codec into a softly filled
+  capsule on the left with sample rate / bit depth right-aligned (and dimmer
+  than the title).
+- The artist - album line gives the album all of the remaining width (the artist
+  is capped at half), so long album names reach the like button instead of
+  stopping halfway; the link hover tint is limited to the text itself.
+- The vertical info card can shrink its cover to 240 in the wide layout before
+  falling back to the horizontal card (380 in the narrow layout). A 500-wide
+  info column in a shorter window now stays vertical with a ~260px cover instead
+  of switching to a 168px cover beside the text. Switch thresholds are 412 / 552
+  content height.
+- The queue fades its rows to transparent at the scroll edges through a
+  `ShaderMask` instead of painting a surface-coloured gradient, which used to
+  leave a hard light band across the new backdrop. The fade state is now also
+  computed on mount and on `ScrollMetricsNotification`, not only on scroll.
+- The lyrics / queue capsules in the player app bar keep the card shadow when
+  selected and drop both the shadow and the outline when not, leaving the
+  unselected tab as a bare icon.
+- The karaoke fill for sung words is `primary @ 0.85` in the light theme (0.5 in
+  dark) so the sung part stays distinct from the unsung text over the backdrop.
+
 ## [0.5.3] - 2026-11-29
 
 ### Changed
