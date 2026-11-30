@@ -135,7 +135,7 @@
 - **详情块模糊底片**（2026-11-29）：`DetailHeader` / `CollapsibleDetailHeader` 新增 `backdropArt` —— 非空时展开态铺一层封面模糊底片（`BlurredCoverBackdrop`：σ=48 + `surface` @ **0.70** scrim，与歌手页 hero 共用同一组件）。**已启用：专辑详情**；播放列表 / 收藏 / 歌手传 null 即保持原样。底片放在展开层里（尺寸恒定，折叠时只被外层 `ClipRect` 切掉），模糊只栅格化一次，透明度随折叠进度收回，折叠行仍是干净的 `surface`。scrim 压到 0.70 是为了小字号（`bodyMedium` 信息行）在深浅封面上都够对比度。
   - **专辑详情的顶栏也是透明的**（2026-11-29）：`extendBodyBehindAppBar: true` + `CollapsibleDetailHeader.topInset = 52`（展开高变成 **236 + 52**，折叠 **56 + 52**，折叠行仍然正好贴在顶栏下沿）。底片挂在 Material 的 `Stack` 里、高度固定为 `topInset + 展开高`（模糊只栅格化一次），折叠时由这个 `Stack` 裁掉下半、透明度随进度收回。顶栏背景用 `DetailTopBar.backgroundOpacity`（传折叠进度）从透明淡到 `surface`；这里不传 `overlayForegroundColor`，图标保持主题色 —— 底片已压过 scrim，不需要跟着封面换色。
   - ⚠️ **飞行块的位置必须相对「内容盒」量**（`_boxKey` 那个 `SizedBox`），不能相对整块 Material：开了 `topInset` 后两者差一个顶栏高度，用 Material 当基准会把文本整体画低一截，直接压到「播放全部」上（2026-11-29 踩过）。
-- 详情块尺寸（2026-11-29）：**随窗口高度分三档**，唯一出处是 `resolveDetailHeaderLayout()` —— 窗口 `< 820` 封面 **170** / 垂直内边距 **22**（头高 214）、`< 1080` 封面 **180** / **28**（236）、`>= 1080` 封面 **210** / **32**（274）。水平内边距恒 **40**，封面↔文本列 **36**，文本列相对封面**垂直居中**。最小封面 170 高于一行 36px 标题的右列（~164）；两行时靠标题降档（26px）仍留在封面高度内。标题 `displaySmall` + `w100`（36px 极轻，最多 2 行；**要换行时自动降到 26px** —— 一行放得下才用 36，判定是一次 `TextPainter` 试排，不是猜字数），副标题 / 信息 `bodyMedium`。展开高度取 `max(分档高度, 实测内容高度)`，异常字号下只变高不裁切。封面走 `coverBuilder(size, radius)`，边长只在组件内解析，调用方不再手写数字。**封面叠 0.5px 淡描边**（`outlineVariant` @ 60%，画在 `foregroundDecoration` 上层）：亮色封面压在亮背景上时仍能看出边界；三个详情页共用，所以播放列表 2×2 拼图与收藏页占位块也有这条边。回归测试 `test/detail_header_layout_test.dart`。
+- 详情块尺寸（2026-11-29）：**随窗口高度分三档**，唯一出处是 `resolveDetailHeaderLayout()` —— 窗口 `< 820` 封面 **170** / 垂直内边距 **22**（头高 214）、`< 1080` 封面 **180** / **28**（236）、`>= 1080` 封面 **210** / **32**（274）。水平内边距恒 **40**，封面↔文本列 **36**，文本列相对封面**垂直居中**。最小封面 170 高于一行 36px 标题的右列（~164）；两行时靠标题降档（26px）仍留在封面高度内。标题 `displaySmall` + `w100`（36px 极轻，最多 2 行；**要换行时自动降到 26px** —— 一行放得下才用 36，判定是一次 `TextPainter` 试排，不是猜字数），副标题 / 信息 `bodyMedium`。标题档位由 `DetailHeader.titleStyle` 决定：默认 `DetailHeaderTitleStyle.hero`（上面这套细体大标题，专辑详情用）；**播放列表详情 / 我的收藏传 `DetailHeaderTitleStyle.bold`** —— 字号取主题 `headlineLarge`（32px）+ `w700`，换行降到 24px，比专辑小一号、用粗体把页面名压住（2026-11-30）。展开高度取 `max(分档高度, 实测内容高度)`，异常字号下只变高不裁切。封面走 `coverBuilder(size, radius)`，边长只在组件内解析，调用方不再手写数字。**封面叠 0.5px 淡描边**（`outlineVariant` @ 60%，画在 `foregroundDecoration` 上层）：亮色封面压在亮背景上时仍能看出边界；三个详情页共用，所以播放列表 2×2 拼图与收藏页占位块也有这条边。回归测试 `test/detail_header_layout_test.dart`。
 
 ### 4.3 卡片表面（CardSurface）— 弃用 Card elevation 阴影
 
@@ -204,8 +204,7 @@
   且 `isPlaying` 只有音乐库传了）。
 - 调用点共 6 处：音乐库 / 专辑详情 / 歌手详情 / 我的收藏 / 播放列表详情 / 播放队列。
   队列用 leading 的播放箭头指示当前项，并传 `showCurrentIndicator: false` 隐藏行尾图标。
-- **歌曲列表左右内边距统一 `EdgeInsets.fromLTRB(16, 4, 16, 16)`**：否则当前播放行的
-  高亮底色条宽度不一致（歌手详情原为 24/0/8/16）。队列保持通栏（右栏面板，故意不加）。
+- **歌曲列表左右内边距统一 16**：否则当前播放行的高亮底色条宽度不一致（歌手详情原为 24/0/8/16）。队列保持通栏（右栏面板，故意不加）。详情页（专辑 / 播放列表 / 我的收藏）统一用 `kDetailSongListPadding`（`EdgeInsets.all(16)`；2026-11-30 顶部从 4 加到 16，正在播放的高亮行不再贴着详情块底边线），其余列表（音乐库 / 歌手详情）仍是 `fromLTRB(16, 4, 16, 16)`。
 - 行尾间距：播放态图标 → 时长文本 `right: 12`（原 8，读起来像一体），时长 → 更多菜单 `6`。
 - 回归测试：`test/song_tile_current_state_test.dart`（7 例，覆盖上述契约与两种 leading）。
 

@@ -104,6 +104,7 @@ class _FavoritesPageState extends State<FavoritesPage> {
                   ),
                 ),
                 title: context.l10n.playlistFavorites,
+                titleStyle: DetailHeaderTitleStyle.bold,
                 info: detailInfoLabel(context.l10n, _songs),
                 onPlayAll: _playAll,
                 playAllEnabled: _songs.isNotEmpty,
@@ -117,7 +118,7 @@ class _FavoritesPageState extends State<FavoritesPage> {
                     clipBehavior: Clip.hardEdge,
                     child: ListView.builder(
                       controller: _scroll,
-                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+                      padding: kDetailSongListPadding,
                       itemCount: _songs.length,
                       itemBuilder: (context, index) {
                         final song = _songs[index];

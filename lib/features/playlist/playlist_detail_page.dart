@@ -288,6 +288,7 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
                   revision: _songs.length,
                 ),
                 title: _name,
+                titleStyle: DetailHeaderTitleStyle.bold,
                 info: detailInfoLabel(context.l10n, _songs),
                 onPlayAll: _playAll,
                 playAllEnabled: _songs.isNotEmpty,
@@ -341,7 +342,7 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
     final list = _reorderMode
         ? ReorderableListView.builder(
             scrollController: _scroll,
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+            padding: kDetailSongListPadding,
             buildDefaultDragHandles: false,
             onReorderItem: _onReorder,
             itemCount: _songs.length,
@@ -349,7 +350,7 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
           )
         : ListView.builder(
             controller: _scroll,
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+            padding: kDetailSongListPadding,
             itemCount: _songs.length,
             itemBuilder: (context, index) => _songRow(theme, index),
           );

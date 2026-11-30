@@ -390,7 +390,7 @@ class _AlbumDetailContentState extends State<_AlbumDetailContent> {
                 clipBehavior: Clip.hardEdge,
                 child: ListView.builder(
                   controller: _scroll,
-                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+                  padding: kDetailSongListPadding,
                   itemCount: _rows.length,
                   itemBuilder: (context, index) {
                     final row = _rows[index];

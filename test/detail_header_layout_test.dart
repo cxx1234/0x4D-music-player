@@ -28,6 +28,7 @@ Widget _header({
   int? year,
   String? info = '12 首歌曲',
   String? backdropArt,
+  DetailHeaderTitleStyle titleStyle = DetailHeaderTitleStyle.hero,
 }) => MaterialApp(
   home: Scaffold(
     // Column 给子级无限高约束，与详情页里「头部 + 列表」的结构一致。
@@ -36,6 +37,7 @@ Widget _header({
         DetailHeader(
           coverBuilder: _cover,
           title: title,
+          titleStyle: titleStyle,
           subtitle: subtitle,
           year: year,
           info: info,
@@ -225,6 +227,52 @@ void main() {
     testWidgets('长标题要换行：自动降到 26，头部高度不变', (tester) async {
       const long = 'A very long album title that surely wraps onto two lines';
       expect(await pumpTitle(tester, long), kDetailHeaderTitleWrappedSize);
+      expect(tester.getSize(find.byType(DetailHeader)).height, 236);
+    });
+  });
+
+  group('标题排版档位', () {
+    Future<TextStyle?> pumpTitleStyle(
+      WidgetTester tester, {
+      String title = 'Flower',
+      DetailHeaderTitleStyle titleStyle = DetailHeaderTitleStyle.hero,
+    }) async {
+      tester.view.physicalSize = const Size(1200, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(_header(title: title, titleStyle: titleStyle));
+      return tester.widget<Text>(find.text(title)).style;
+    }
+
+    testWidgets('默认 hero：极轻字重，单行用 36', (tester) async {
+      final style = await pumpTitleStyle(tester);
+
+      expect(style?.fontSize, kDetailHeaderTitleSize);
+      expect(style?.fontWeight, FontWeight.w100);
+    });
+
+    testWidgets('bold：字号取主题 headlineLarge，字重 w700', (tester) async {
+      final style = await pumpTitleStyle(
+        tester,
+        titleStyle: DetailHeaderTitleStyle.bold,
+      );
+      final headlineLarge = Theme.of(
+        tester.element(find.text('Flower')),
+      ).textTheme.headlineLarge;
+
+      expect(style?.fontSize, headlineLarge?.fontSize);
+      expect(style?.fontWeight, FontWeight.w700);
+    });
+
+    testWidgets('bold 长标题换行降到 24，头部高度不变', (tester) async {
+      const long = 'A very long playlist name that surely wraps onto two lines';
+      final style = await pumpTitleStyle(
+        tester,
+        title: long,
+        titleStyle: DetailHeaderTitleStyle.bold,
+      );
+
+      expect(style?.fontSize, kDetailHeaderBoldTitleWrappedSize);
       expect(tester.getSize(find.byType(DetailHeader)).height, 236);
     });
   });

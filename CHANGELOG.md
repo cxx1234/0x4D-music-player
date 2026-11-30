@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.5.5] - 2026-11-30
 
+### Added
+- Detail headers now take a title style. Albums keep the large, ultra-light
+  `displaySmall`/`w100` title; playlist detail and favorites use a new `bold`
+  style built on the theme's `headlineLarge` at `w700`, so list-style pages get
+  a slightly smaller, heavier page name. Both styles still shrink one step when
+  the title wraps to two lines (36→26 and 32→24).
+
 ### Changed
 - Clearing the play queue no longer leaves the Now Playing page without
   controls. The bottom band stays: previous/next are disabled, the progress
@@ -18,6 +25,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   library order). The empty state offers the same action as a "Play random from
   library" button and reports an empty library instead of doing nothing, and the
   hint no longer tells the user to pick a song elsewhere.
+- Song lists on the album, playlist and favorites detail pages now start 16px
+  below the detail header instead of 4px, so the highlighted current-track row
+  no longer sits flush against the header's bottom border. The inset lives in
+  `kDetailSongListPadding` and applies to both the normal and the reorderable
+  playlist list.
 
 ## [0.5.4] - 2026-11-30
 
