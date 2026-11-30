@@ -1066,7 +1066,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get playerQueueTab => '播放列表';
 
   @override
-  String get playerPickSongToStart => '选择一首歌曲开始播放';
+  String get playerPickSongToStart => '按播放键从音乐库开始播放';
+
+  @override
+  String get playerPlayRandomLibrary => '从音乐库随机播放';
 
   @override
   String get lyricsTitle => '歌词';

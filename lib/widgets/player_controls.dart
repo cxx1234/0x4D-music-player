@@ -20,6 +20,11 @@ class PlayerControls extends StatelessWidget {
   final MainAxisAlignment alignment;
   final ValueListenable<PlaybackPulse?>? pulses;
 
+  /// 队列为空时播放键的兜底动作（播放页：从音乐库随机开始）。
+  ///
+  /// 为 null 时播放键在空队列下禁用；上一首/下一首始终随 `currentSong` 禁用。
+  final VoidCallback? onEmptyPlay;
+
   const PlayerControls({
     super.key,
     required this.player,
@@ -27,11 +32,13 @@ class PlayerControls extends StatelessWidget {
     this.compact = false,
     this.alignment = MainAxisAlignment.center,
     this.pulses,
+    this.onEmptyPlay,
   });
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
+    final hasSong = player.currentSong != null;
     return Row(
       mainAxisAlignment: alignment,
       children: [
@@ -44,7 +51,7 @@ class PlayerControls extends StatelessWidget {
             isActive: pulsing,
             iconSize: 32,
             tooltip: l10n.playerPrevious,
-            onPressed: player.previous,
+            onPressed: hasSong ? player.previous : null,
           ),
         ),
         SizedBox(width: compact ? 6 : 8),
@@ -55,8 +62,10 @@ class PlayerControls extends StatelessWidget {
           action: PlaybackAction.playPause,
           builder: (context, pulsing) => IconButton(
             iconSize: compact ? 44 : 64,
-            tooltip: player.isPlaying ? l10n.playerPause : l10n.playerPlay,
-            onPressed: player.togglePlay,
+            tooltip: hasSong
+                ? (player.isPlaying ? l10n.playerPause : l10n.playerPlay)
+                : l10n.playerPlayRandomLibrary,
+            onPressed: hasSong ? player.togglePlay : onEmptyPlay,
             style: pulsing
                 ? IconButton.styleFrom(
                     backgroundColor: theme.colorScheme.primaryContainer,
@@ -83,7 +92,7 @@ class PlayerControls extends StatelessWidget {
             isActive: pulsing,
             iconSize: 32,
             tooltip: l10n.playerNext,
-            onPressed: player.next,
+            onPressed: hasSong ? player.next : null,
           ),
         ),
       ],

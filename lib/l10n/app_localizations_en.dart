@@ -1145,7 +1145,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get playerQueueTab => 'Queue';
 
   @override
-  String get playerPickSongToStart => 'Pick a song to start playing';
+  String get playerPickSongToStart => 'Press play to start from your library';
+
+  @override
+  String get playerPlayRandomLibrary => 'Play random from library';
 
   @override
   String get lyricsTitle => 'Lyrics';

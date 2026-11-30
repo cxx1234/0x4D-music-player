@@ -1326,9 +1326,13 @@
   "@playerQueueTab": {
     "description": "Now-playing tab: playback queue."
   },
-  "playerPickSongToStart": "Pick a song to start playing",
+  "playerPickSongToStart": "Press play to start from your library",
   "@playerPickSongToStart": {
-    "description": "Empty now-playing page hint."
+    "description": "Empty now-playing page hint: the play button starts playback from the library."
+  },
+  "playerPlayRandomLibrary": "Play random from library",
+  "@playerPlayRandomLibrary": {
+    "description": "Player: empty-queue play button tooltip and CTA that starts playback with the whole library at a random position."
   },
   "lyricsTitle": "Lyrics",
   "@lyricsTitle": {

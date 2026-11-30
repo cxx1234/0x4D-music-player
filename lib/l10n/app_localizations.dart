@@ -1796,11 +1796,17 @@ abstract class AppLocalizations {
   /// **'Queue'**
   String get playerQueueTab;
 
-  /// Empty now-playing page hint.
+  /// Empty now-playing page hint: the play button starts playback from the library.
   ///
   /// In en, this message translates to:
-  /// **'Pick a song to start playing'**
+  /// **'Press play to start from your library'**
   String get playerPickSongToStart;
+
+  /// Player: empty-queue play button tooltip and CTA that starts playback with the whole library at a random position.
+  ///
+  /// In en, this message translates to:
+  /// **'Play random from library'**
+  String get playerPlayRandomLibrary;
 
   /// Toolbar label above the lyrics view.
   ///

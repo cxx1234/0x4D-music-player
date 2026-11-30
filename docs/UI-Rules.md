@@ -695,3 +695,19 @@
 
 - 文案全部走 `songInfo*` 键；格式化函数在 `lib/core/utils/display_format.dart`
   （单位保留拉丁字母；日期用 `MaterialLocalizations.formatMediumDate`）。
+
+## 19. 播放页空态（2026-11-30）
+
+- **触发**：`clearQueue()` 会清空队列并 `release` 引擎（当前曲目一起没了），播放页进入空态；
+  库被剪空（`pruneQueue`）时也会到这里。
+- **控制带不隐藏**（2026-11-30 起）：音量、睡眠定时在空态下仍然可用。上一首/下一首按
+  `currentSong == null` 置空 `onPressed`（原生禁用态）；进度条 `PlayerProgressBar.enabled: false`
+  （滑块禁用、显示 `00:00 / 00:00`）；播放键复用 `PlayerBar.onEmptyPlay`。
+- **播放键 = 从音乐库随机开始**：`PlayerBar.onEmptyPlay` 与空态里的
+  `FilledButton`（"从音乐库随机播放"）走同一个 `_playRandomFromLibrary()` ——
+  `SongRepository.getAllSongs()` 作为队列、`Random().nextInt` 选起点。**只随机起点，
+  不改随机播放开关**，下一首仍按库里顺序走；库为空时弹 `libraryEmptyHint` 的 SnackBar。
+- **文案**：`playerPickSongToStart` 改为"按播放键从音乐库开始播放"；新增
+  `playerPlayRandomLibrary`（空态按钮 + 播放键 tooltip 共用）。
+- **全局迷你底栏不在此列**：无曲目时它的播放键仍禁用（入口只在播放页，避免在所有
+  页面都能“突然放歌”）。要统一时把兜底提到共用层，两处都调。

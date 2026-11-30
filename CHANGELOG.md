@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.5] - 2026-11-30
+
+### Changed
+- Clearing the play queue no longer leaves the Now Playing page without
+  controls. The bottom band stays: previous/next are disabled, the progress
+  slider is disabled, volume and the sleep timer keep working, and the play
+  button starts playback with the whole library from a random position
+  (the shuffle toggle is left untouched, so the following tracks keep the
+  library order). The empty state offers the same action as a "Play random from
+  library" button and reports an empty library instead of doing nothing, and the
+  hint no longer tells the user to pick a song elsewhere.
+
 ## [0.5.4] - 2026-11-30
 
 ### Added

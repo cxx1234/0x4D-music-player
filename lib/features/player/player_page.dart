@@ -345,6 +345,14 @@ class _PlayerPageState extends State<PlayerPage> {
                                 color: theme.colorScheme.onSurfaceVariant,
                               ),
                             ),
+                            const SizedBox(height: 24),
+                            // 空队列不是死胡同：一键从音乐库随机开始，
+                            // 与底部控制带的播放键是同一个入口。
+                            FilledButton.icon(
+                              onPressed: _playRandomFromLibrary,
+                              icon: const Icon(Icons.shuffle_rounded),
+                              label: Text(context.l10n.playerPlayRandomLibrary),
+                            ),
                           ],
                         ),
                       ),
@@ -413,10 +421,8 @@ class _PlayerPageState extends State<PlayerPage> {
               bottomNavigationBar: ListenableBuilder(
                 listenable: _viewModel,
                 builder: (context, _) {
-                  // 空态（无可播歌曲）不显示播放条。
-                  if (_viewModel.currentSong == null) {
-                    return const SizedBox.shrink();
-                  }
+                  // 空态（无可播歌曲）也保留控制带：音量/睡眠定时仍然可用，
+                  // 播放键退化为「从音乐库随机开始」，上一首/下一首禁用。
                   // 底色单独兜一层不参与淡出：`PlayerBar` 自己的 Material 也会被
                   // 一起淡掉，露出后面列表（收起时特别明显）。两层同色，视觉一致。
                   final surface = ColoredBox(
@@ -429,6 +435,7 @@ class _PlayerPageState extends State<PlayerPage> {
                       compact: narrow,
                       // 快捷键/媒体键切歌、播放暂停时让对应按钮也亮一下。
                       pulses: ServiceLocator.feedback.pulses,
+                      onEmptyPlay: _playRandomFromLibrary,
                     ),
                   );
                   final reveal = widget.reveal;
@@ -599,6 +606,25 @@ class _PlayerPageState extends State<PlayerPage> {
   /// 收藏切换（引擎 + 队列刷新，UI 经 notify 自动更新）。
   void _toggleLike() {
     ServiceLocator.player.toggleFavoriteForCurrent();
+  }
+
+  /// 空队列时的兜底：整个音乐库作为队列，随机选一个起点开始播放。
+  ///
+  /// 随机只决定**起点**，不改「随机播放」开关 —— 下一首仍按库里的顺序走。
+  Future<void> _playRandomFromLibrary() async {
+    if (!ServiceLocator.isReady) return;
+    final songs = await ServiceLocator.songRepo.getAllSongs();
+    if (!mounted) return;
+    if (songs.isEmpty) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(context.l10n.libraryEmptyHint)));
+      return;
+    }
+    await ServiceLocator.player.playFromList(
+      songs,
+      startIndex: math.Random().nextInt(songs.length),
+    );
   }
 
   // 跳歌手详情：优先按 FK 取，其次按名字回退（兜底老数据）。
