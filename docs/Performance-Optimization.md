@@ -5,10 +5,8 @@
 > 🆕³=2026-09-23 新增（键盘焦点 / 空格归属，见 §10）。
 > 🆕⁴=2026-10-29 新增（播放页展开动画实测，见 §1.7）。
 > 🆕⁵=2026-11-07 复核新增（0.4.x：i18n / 播放页展开 / 歌词 / 变形菜单，见 §12）。
-> 最后更新：2026-11-30（§1 新增播放页整页底片）。
-> 最后更新：2026-11-07（新增 §12 复核与 §13 遗留项盘点；待办项已从「行号」改成
-> 「文件 + 符号」定位，不再随代码漂移）
-> 最后更新：2026-10-29（新增 §1.7：展开动画掉帧的实测、修法与残留项；其余行号按 2026-09-17 代码）
+> 最后更新：2026-12-03（新增 §14 复核与测试审计；§2.6 标为已失效；测试取舍
+> 约定见 `docs/Testing.md`。11-30 的「播放页整页底片」见 §1）
 
 ## 1. 渲染 / UI 类
 
@@ -139,9 +137,10 @@
 - 位置：`SongRepository.backfillSortKeys()`（已无全表 UPDATE，但仍未短路；现在只查 `sort_key IS NULL` 的行）。
 - 改法：先 `COUNT(*) WHERE sort_key IS NULL` 短路。
 
-### 2.6 watch 流全是死代码
-- 位置：`AppDatabase` 里的 6 个 `watch()` 流（零调用；`song_repository` 已无引用）。
-- 改法：删除，或改用 drift 流式更新替代手动 reload。
+### 2.6 ~~watch 流全是死代码~~ ⛔ 已失效（2026-12-03 复核）
+- **现状**：实时查询已启用 —— `AppDatabase` 里有 11 处 `.watch()`，列表页通过
+  `PageViewModel.trackStream` 统一订阅并在 dispose 时取消。这条不再是死代码。
+- **新的关注点**：非活跃 tab 仍在订阅并重查 → 见 §14.1。
 
 ### 2.7 `getAllFilePaths` 拉全行（`getFolderFilePaths` 已修）
 - 位置：`AppDatabase.getAllFilePaths()`（仍 `select(songs)` 物化全列）；调用点 `LibraryViewModel._syncQueueWithLibrary()`。
@@ -543,4 +542,51 @@
    （预计启动时少 2 次全表扫）。
 2. **播放高频路径**：5.3（位置独立落盘）+ 1.5（进度 Notifier）+ 4.8（订阅面收窄）。
 3. **原生**：9.1（封面解码）单独一个 Release 构建验证。
+
+## 14. 🆕⁶ 2026-12-03 复核：0.5.x 新功能与测试审计
+
+> 审查范围：`f75361e..HEAD`（0.4.1 → 0.5.5：live query、歌词 isolate、播放页
+> 整页底片、详情头重构、歌曲详情对话框等）。测试取舍约定已独立到 `docs/Testing.md`。
+
+### 14.1 实时查询：非活跃页仍在订阅并重查（中高）
+- 现状：`AppDatabase` 有 11 处 `.watch()`；`album` / `artist` / `playlist` /
+  `library` 的 VM 走 `PageViewModel.trackStream`（统一取消 ✅）。
+- 问题：页面用 IndexedStack 保活，`TickerMode` 只停动画、**不停订阅**。一次扫描或
+  收藏切换会让所有已打开页面各跑一次查询，其中 `watchArtistStats` /
+  `watchPlaylistSongCounts` 还是 `GROUP BY`。
+- 扫描是批量写入，drift 流会连续发射多次 → 每次全量重查 + setState。
+- 改法：VM 加 `active` 门控（tab 切换 pause / resume）；`trackStream` 加 100–200ms
+  合并窗口；先用日志实测一次扫描的发射次数。
+
+### 14.2 播放页模糊底片缺 `RepaintBoundary`（中）
+- 位置：`BlurredCoverBackdrop`（`ImageFiltered(sigma 48)` + 最大 2048px 解码 +
+  `Transform.scale(1.2)`）。
+- 影响：父级任何重绘都会重跑 `saveLayer` 模糊（Intel + Skia 尤甚）。
+- 改法：根节点加 `RepaintBoundary`；若仍掉帧，把模糊结果缓存成 `ui.Image`
+  （每首歌一次）。`artist_hero` 的模糊底片同理。
+
+### 14.3 歌词：已移 isolate，但外部 `.lrc` 仍无缓存（中低）
+- `_parseOffIsolate` 每次切歌新建 one-shot isolate（约 10–20ms 启动开销）；代际守卫
+  与 inline 回退都在 ✅。
+- 6.2 的「路径 + mtime → 解析结果」缓存现在收益更高（同时省掉 isolate 往返）。
+
+### 14.4 详情头折叠动画缺性能护栏（低）
+- 现有 26 条布局测试全是不变量，没有帧时间断言。
+- 建议：用 §1.7 的 `addTimingsCallback` 方法实测「展开 → 滚动折叠 → 回顶」；
+  超 16ms 再决定拆层 / 缓存。
+
+### 14.5 M3U 匹配复杂度（待验证）
+- `m3u_match_test` 覆盖充分；若匹配是「曲库 × 条目」双循环，导入上万条会在 UI
+  isolate 卡住。建议实测一次 5000 行歌单。
+
+### 14.6 测试审计（2026-12-03 已执行）
+- 见 `docs/Testing.md` §5：`app_settings` 42 → 7 用例（表驱动）、三个布局文件
+  删镜像断言；新增 ARB key 对齐护栏。
+- 结论：88 文件 / 11066 行；`flutter test` **546 passed**。
+
+### 14.7 建议顺序
+1. §14.2（一行 `RepaintBoundary`，可立即实测）
+2. §14.1（active 门控 + debounce）
+3. §14.3（歌词缓存）
+4. §14.4 / §14.5（测量后再决定是否改）
 

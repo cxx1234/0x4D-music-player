@@ -68,42 +68,6 @@ void main() {
       expect(layout.coverSize, kSongInfoCompactCover);
     });
 
-    test('纵排宽度主导：688 宽 → 550', () {
-      final layout = resolveSongInfoCardLayout(
-        contentWidth: 688,
-        contentHeight: 832,
-      );
-      expect(layout.form, SongInfoCardForm.vertical);
-      expect(layout.coverSize, 550);
-    });
-
-    test('普通窄卡恢复原来的 380 基准', () {
-      final layout = resolveSongInfoCardLayout(
-        contentWidth: 440,
-        contentHeight: 800,
-      );
-      expect(layout.form, SongInfoCardForm.vertical);
-      expect(layout.coverSize, kSongInfoMinCover);
-    });
-
-    test('大窗口沿用原来的宽度比例（不封顶）', () {
-      final layout = resolveSongInfoCardLayout(
-        contentWidth: 1200,
-        contentHeight: 1500,
-      );
-      expect(layout.form, SongInfoCardForm.vertical);
-      expect(layout.coverSize, 960);
-    });
-
-    test('2560 窗（内容宽 944）恢复原来的 755', () {
-      final layout = resolveSongInfoCardLayout(
-        contentWidth: 944,
-        contentHeight: 1200,
-      );
-      expect(layout.form, SongInfoCardForm.vertical);
-      expect(layout.coverSize, 755);
-    });
-
     test('高度充足时保持宽度主导', () {
       final layout = resolveSongInfoCardLayout(
         contentWidth: 688,
@@ -129,16 +93,6 @@ void main() {
       );
     });
 
-    test('宽版内容高 500：封面收到 328，仍保持纵排', () {
-      final layout = resolveSongInfoCardLayout(
-        contentWidth: 688,
-        contentHeight: 500,
-        isWideLayout: true,
-      );
-      expect(layout.form, SongInfoCardForm.vertical);
-      expect(layout.coverSize, 328);
-    });
-
     test('窄版封面低于 380 才改横排', () {
       final layout = resolveSongInfoCardLayout(
         contentWidth: 688,
@@ -146,23 +100,6 @@ void main() {
       );
       expect(layout.form, SongInfoCardForm.horizontal);
       expect(layout.coverSize, 275);
-    });
-
-    test('同一块 420 × 430：宽版竖排 258，窄版横排 168', () {
-      final wide = resolveSongInfoCardLayout(
-        contentWidth: 420,
-        contentHeight: 430,
-        isWideLayout: true,
-      );
-      expect(wide.form, SongInfoCardForm.vertical);
-      expect(wide.coverSize, 258);
-
-      final narrow = resolveSongInfoCardLayout(
-        contentWidth: 420,
-        contentHeight: 430,
-      );
-      expect(narrow.form, SongInfoCardForm.horizontal);
-      expect(narrow.coverSize, 168);
     });
 
     test('窄短窗（906 × 451，内容高约 215）改用横排', () {
