@@ -172,6 +172,21 @@ audio going while leaving its Dart side in `completed` and stopping the position
 updater, so progress, lyrics and the play button all freeze (see
 `Pitfalls.md` C18).
 
+### Play counts
+
+`PlayerService` records a play for the library's "most played" sort
+(`Songs.playCount`). Counting deliberately does **not** happen when playback
+starts — that would let browsing and skipping inflate the numbers — but when the
+track's position reaches `min(half its duration, 30s)`
+(`PlayerService._kPlayCountThresholdCap`). A single pass counts once; repeat-one
+and "previous" restarting the current song arm a new pass. Paused state, load
+windows and failed loads never count.
+
+The write path is `SongRepository.recordPlay()` → `AppDatabase.incrementPlayCount()`.
+Failures are logged only: statistics must never break playback. The count is
+armed in `_loadCurrent` (the single funnel every playback path goes through), so
+new entry points get counting for free.
+
 ### Sleep timer (session-only)
 
 `SleepTimerService` (`lib/core/services/sleep_timer_service.dart`) owns both trigger

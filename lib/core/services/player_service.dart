@@ -90,9 +90,12 @@ class PlayerService extends ChangeNotifier {
     bool resumePlaybackPosition = true,
     double volume = 1.0,
     math.Random? random,
+    Future<void> Function(int songId)? recordPlay,
   }) : _playQueue = playQueue ?? PlayQueue(),
        _resumePlaybackEnabled = resumePlaybackPosition,
-       _random = random ?? math.Random() {
+       _random = random ?? math.Random(),
+       // ignore: prefer_initializing_formals (公开参数名 recordPlay，字段私有 _recordPlay)
+       _recordPlay = recordPlay {
     _volume = volume;
     // Forward PlayQueue changes to this service's listeners（经 _onQueueChanged
     // 汇聚，顺带维护按歌曲去重的 currentSongNotifier）。
@@ -115,7 +118,7 @@ class PlayerService extends ChangeNotifier {
       }
     }
 
-    _positionSub = _engine.positionStream.listen((_) => _notify());
+    _positionSub = _engine.positionStream.listen(_onPositionTick);
     _durationSub = _engine.durationStream.listen((_) => _notify());
     _playingSub = _engine.playingStream.listen(_onPlayingChanged);
     _completionSub = _engine.completionStream.listen((_) => _onCompleted());
@@ -462,6 +465,8 @@ class PlayerService extends ChangeNotifier {
       // 加载成功后才标记「已加载」（此前 position/duration 回退到队列保存值）。
       _loadedIndex = targetIndex;
       loadedSongNotifier.value = song;
+      // 新曲目已交给引擎 → 开始新的一遍播放，装载播放次数计数候选。
+      _armPlayCount(song);
       // 复查用户意图：加载期间用户可能已经按了暂停（`pause()` 只改 `_shouldPlay`），
       // 这里若无条件起播，就会出现「声音在放、界面与系统面板显示已暂停」的不一致。
       if (autoPlay && _shouldPlay) await _engine.play();
@@ -485,6 +490,83 @@ class PlayerService extends ChangeNotifier {
     _resumePosition = null;
     _markUnloaded();
     await _loadCurrent(autoPlay: play);
+  }
+
+  // ─── 播放次数统计 ──────────────────────────────────────
+  //
+  // 「常听」排序依赖 `Songs.playCount`。计数刻意**不**放在「开始播放」的瞬间：
+  // 那样每次点歌浏览、连按下一首都会把次数刷上去，「常听」会退化成「点过」。
+  // 改为「真的听了一段」才计一次——进度达到 `min(时长/2, 上限)` 即算。
+
+  /// 计入一次播放所需进度的上限。
+  ///
+  /// 实际阈值取 `min(时长/2, 本值)`：短曲听一半即算，长曲听到 30 秒即算；
+  /// 时长尚未解析出来时也用它兜底。
+  static const Duration _kPlayCountThresholdCap = Duration(seconds: 30);
+
+  /// 待计入播放次数的曲目（`null` = 当前没有待计数）。
+  ///
+  /// 装载时机：曲目成功交给引擎（[_loadCurrent]）、单曲循环重播
+  /// （[_repeatCurrent]）、「上一首」回首重播。计数后立即清空，保证
+  /// **一遍播放只计一次**。
+  Song? _pendingPlayCount;
+
+  /// 计数落库的实现（构造可注入，默认写 [ServiceLocator.songRepo]）。
+  final Future<void> Function(int songId)? _recordPlay;
+
+  /// 当前曲目计入一次播放所需的进度阈值。
+  Duration get _playCountThreshold {
+    final total = _engine.duration;
+    if (total == null || total <= Duration.zero) {
+      return _kPlayCountThresholdCap;
+    }
+    final half = Duration(microseconds: total.inMicroseconds ~/ 2);
+    return half < _kPlayCountThresholdCap ? half : _kPlayCountThresholdCap;
+  }
+
+  /// 装载计数候选：[song] 开始新的一遍播放。
+  void _armPlayCount(Song? song) {
+    if (song == null) return;
+    _pendingPlayCount = song;
+  }
+
+  /// 进度 tick：先判定播放次数，再通知 UI。
+  void _onPositionTick(Duration position) {
+    _maybeCountPlay(position);
+    _notify();
+  }
+
+  /// 进度 [position] 是否够格计入一次播放。
+  void _maybeCountPlay(Duration position) {
+    final pending = _pendingPlayCount;
+    if (pending == null) return;
+    // 必须真的在推进：加载窗口、暂停态、加载失败都不算「听过」。
+    if (!isAdvancing) return;
+    if (position < _playCountThreshold) return;
+    // 先摘掉候选再异步落库——避免同一遍播放被后续 tick 重复计数。
+    _pendingPlayCount = null;
+    _recordPlayCount(pending);
+  }
+
+  /// 异步写库。统计不该影响播放：失败只记日志。
+  void _recordPlayCount(Song song) {
+    final recorder = _recordPlay;
+    unawaited(() async {
+      try {
+        if (recorder != null) {
+          await recorder(song.id);
+        } else {
+          await ServiceLocator.songRepo.recordPlay(song.id);
+        }
+      } catch (e, s) {
+        AppLogger.warning(
+          'Player',
+          'Failed to record play count for "${song.title}"',
+          e,
+          s,
+        );
+      }
+    }());
   }
 
   // ─── 引擎事件 ─────────────────────────────────────────
@@ -544,6 +626,8 @@ class PlayerService extends ChangeNotifier {
     if (!_shouldPlay) return;
 
     await _engine.play();
+    // 单曲循环是新的一遍播放：重新装载计数候选。
+    _armPlayCount(_playQueue.currentSong);
     // 立即通知一次：让进度条与歌词马上回到 0，不依赖引擎的下一个 tick。
     notifyListeners();
   }
@@ -930,6 +1014,8 @@ class PlayerService extends ChangeNotifier {
     if (_playQueue.isEmpty) return;
     // If more than 3 seconds in, restart the current song.
     if (_isLoaded && _engine.position.inSeconds > 3) {
+      // 回首重播同一首：算新的一遍播放，重新装载计数候选。
+      _armPlayCount(_playQueue.currentSong);
       await seek(Duration.zero);
       return;
     }

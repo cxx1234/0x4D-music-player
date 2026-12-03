@@ -5,7 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.5.6] - 2026-12-03
+
+### Added
+- Play counts are now recorded. A track counts as played once its position
+  reaches `min(half its duration, 30s)`, so browsing or skipping through songs no
+  longer inflates the numbers. The `playCount` column was previously never
+  written, which left the library's "most played" sort ordering an all-zero
+  field. Each pass counts once; repeat-one and "previous" restarting the current
+  song count as a new pass, while paused state, load windows and failed loads
+  never count.
 
 ### Fixed
 - The Now Playing page can no longer end up with a permanently blank right half:

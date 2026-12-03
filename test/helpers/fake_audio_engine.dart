@@ -7,6 +7,12 @@ import 'package:txvziwm/core/audio/audio_engine.dart';
 /// 用途：需要真实队列语义（顺序推进、收尾、失败跳过、睡眠定时钩子）的测试。
 /// 只关心上层反馈、不需要播放语义的用例请用 [SilentAudioEngine]。
 class FakeAudioEngine implements AudioEngine {
+  /// [duration] 是引擎上报的曲目总时长（默认 3 分钟）。
+  /// 需要验证「按比例判定」的用例（如播放次数阈值）时请显式传入。
+  // ignore: prefer_initializing_formals (公开参数名 duration，字段私有 _duration)
+  FakeAudioEngine({Duration duration = const Duration(minutes: 3)})
+    : _duration = duration;
+
   final List<String> loads = [];
   final List<Duration?> loadPositions = [];
   final List<Duration> seeks = [];
@@ -31,7 +37,7 @@ class FakeAudioEngine implements AudioEngine {
   String? _loadedPath;
   bool _playing = false;
   Duration _position = Duration.zero;
-  final Duration _duration = const Duration(minutes: 3);
+  final Duration _duration;
 
   final _completionCtrl = StreamController<void>.broadcast();
   final _errorCtrl = StreamController<AudioEngineError>.broadcast();
