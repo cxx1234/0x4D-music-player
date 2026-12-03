@@ -900,6 +900,10 @@
       }
     }
   },
+  "libraryScanInProgress": "A scan is already running, please wait",
+  "@libraryScanInProgress": {
+    "description": "SnackBar shown when a scan request (e.g. force rescan from settings) is dropped because another scan is running."
+  },
   "commonSave": "Save",
   "@commonSave": {
     "description": "Generic save action."

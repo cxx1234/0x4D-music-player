@@ -1244,6 +1244,12 @@ abstract class AppLocalizations {
   /// **'Scan failed: {error}'**
   String libraryScanFailed(String error);
 
+  /// SnackBar shown when a scan request (e.g. force rescan from settings) is dropped because another scan is running.
+  ///
+  /// In en, this message translates to:
+  /// **'A scan is already running, please wait'**
+  String get libraryScanInProgress;
+
   /// Generic save action.
   ///
   /// In en, this message translates to:

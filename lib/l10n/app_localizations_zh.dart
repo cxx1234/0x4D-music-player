@@ -722,6 +722,9 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String get libraryScanInProgress => '正在扫描中，请稍候';
+
+  @override
   String get commonSave => '保存';
 
   @override

@@ -191,6 +191,7 @@
   "libraryParsingMetadata": "正在解析元数据 {processed}/{total}...",
   "libraryScanDone": "扫描完成：{summary}",
   "libraryScanFailed": "扫描失败：{error}",
+  "libraryScanInProgress": "正在扫描中，请稍候",
   "commonSave": "保存",
   "commonDelete": "删除",
   "commonCreate": "创建",

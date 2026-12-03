@@ -783,6 +783,9 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get libraryScanInProgress => 'A scan is already running, please wait';
+
+  @override
   String get commonSave => 'Save';
 
   @override

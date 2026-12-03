@@ -48,16 +48,12 @@ class PlayerPage extends StatefulWidget {
   /// 里面的进度条与控制按钮被裁掉半截。
   final ValueListenable<double>? reveal;
 
-  /// 展开动画是否已走完：右栏（歌词/队列）等重内容推迟到这一刻才挂。
-  final ValueListenable<bool>? revealed;
-
   const PlayerPage({
     super.key,
     required this.uiState,
     required this.onOpenDetail,
     this.bottomBarKey,
     this.reveal,
-    this.revealed,
   });
 
   @override
@@ -685,19 +681,23 @@ class _PlayerPageState extends State<PlayerPage> {
     return lyrics.controller.position < document.lines.first.start;
   }
 
-  /// 展开动画期间不挂右侧面板（歌词/队列）。
+  /// 展开到该进度时才挂右栏（歌词/队列）。
   ///
-  /// 那棵树 build 一次要几十 ms（歌词排版 + 列表），而动画这 380ms 里它大半还被
-  /// 裁剪窗口挡在屏幕外。挂真内容的时机放在动画走完（progress 到 1）之后，这样
-  /// 首帧与逐帧光栅化都不含它，收尾那一帧也没有动画重叠。
+  /// 不等到 progress == 1：那棵树建一次要几十 ms（歌词排版 + 列表），放在收尾
+  /// 会让歌词"升完才出现"。改成过半就挂，歌词跟着页面上浮一起出现，而这一次
+  /// 性排版成本落在位移中段，目视抖动比放在收尾弱得多。
+  static const double _kPanelRevealProgress = 0.55;
+
+  /// 展开到一定进度后才挂右侧面板（歌词/队列）。
   ///
-  /// 只拦**第一次揭开**：一旦显示过就常驻，否则收起（progress 反向回到 0）时
-  /// 面板会瞬间消失，收卡片的过程右半边变空白。
+  /// 面板只拦**第一次**挂载：一旦显示过就常驻，否则收起（progress 反向回到 0）
+  /// 时面板会瞬间消失，收卡片的过程右半边变空白。
   Widget _deferUntilRevealed(Widget child) {
-    final revealed = widget.revealed;
-    if (revealed == null) return child;
+    final reveal = widget.reveal;
+    if (reveal == null) return child;
     return _RevealGate(
-      revealed: revealed,
+      progress: reveal,
+      threshold: _kPanelRevealProgress,
       pending: _panelReadiness,
       canShow: _panelCanShow,
       child: child,
@@ -866,6 +866,73 @@ class _FadeSlideTransition extends StatelessWidget {
   }
 }
 
+/// 歌词 / 队列面板的一层：**隐藏时不销毁子树**。
+///
+/// 为什么不用 `AnimatedSwitcher`：它在动画结束后会移除旧 child，State 一销毁，
+/// `flutter_lyric` 的 `LyricViewSession`（连同整篇 `LyricLayout`）就没了 —— 下次
+/// 切回歌词要重新 `TextPainter.layout()` 每一行（实测约 70ms）。
+///
+/// 隐藏时三层保护：
+/// - `opacity == 0`：`RenderOpacity` 会跳过绘制，不产生重绘；
+/// - `TickerMode(false)`：停掉歌词的 float / transition ticker（包尊重它）；
+/// - `IgnorePointer`：不接收鼠标。
+class _PanelLayer extends StatelessWidget {
+  const _PanelLayer({
+    required this.visible,
+    required this.direction,
+    this.enterOnMount = false,
+    this.onHidden,
+    required this.child,
+  });
+
+  /// 这一层是否在前台。
+  final bool visible;
+
+  /// 进入方向：+1 从右滑入，-1 从左滑入。
+  final int direction;
+
+  /// 首次挂载时是否播放入场动画（按需挂载的队列层用）。
+  final bool enterOnMount;
+
+  /// 退场动画播完、且目标仍不可见时调用一次。
+  ///
+  /// 按需挂载的层（队列）用它决定何时真正卸载：切走的那一帧不能直接移除，
+  /// 否则就没有退场动画了。
+  final VoidCallback? onHidden;
+
+  final Widget child;
+
+  static const Duration _duration = Duration(milliseconds: 250);
+
+  @override
+  Widget build(BuildContext context) {
+    final target = visible ? 1.0 : 0.0;
+    return TweenAnimationBuilder<double>(
+      // 首次：常驻层直接到位（不闪），按需挂载的层从 0 开始。
+      tween: Tween<double>(begin: enterOnMount ? 0 : target, end: target),
+      duration: _duration,
+      curve: visible ? Curves.easeOutCubic : Curves.easeInCubic,
+      // ⚠️ `TickerMode` 只能包**被保活的子树**，不能包住驱动透明度的动画：
+      // 它会让子树里所有 Ticker 一起停，包括上面这个 TweenAnimationBuilder 自己
+      // —— 那样切走时透明度永远到不了 0，层会一直停在不透明状态（表现为
+      // 「歌词不隐藏、列表叠在上面」）。
+      onEnd: () {
+        // 只在「已切走、且退场动画播完」时通知；淡入结束不需要卸载。
+        if (!visible) onHidden?.call();
+      },
+      child: TickerMode(enabled: visible, child: child),
+      builder: (context, value, child) => IgnorePointer(
+        ignoring: !visible,
+        child: _FadeSlideTransition(
+          direction: direction,
+          animation: AlwaysStoppedAnimation<double>(value),
+          child: child!,
+        ),
+      ),
+    );
+  }
+}
+
 // ─── 窄版歌词/队列模式：内容块 + 迷你播放器，切换时同步滑动 ──
 
 class _NarrowLyricsQueue extends StatefulWidget {
@@ -922,57 +989,64 @@ class _NarrowLyricsQueue extends StatefulWidget {
 }
 
 class _NarrowLyricsQueueState extends State<_NarrowLyricsQueue> {
-  // 切换方向：+1 右（切到播放列表），-1 左（切到歌词）。
-  int _direction = 1;
+  /// 队列层是否还挂在树上。切回歌词后要留到退场动画结束（250ms）再卸载，
+  /// 否则「队列 → 歌词」这一侧就没有退出动画。
+  late bool _queueMounted = widget.tab == NarrowTab.queue;
 
   @override
   void didUpdateWidget(_NarrowLyricsQueue oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.tab != oldWidget.tab) {
-      _direction = widget.tab == NarrowTab.queue ? 1 : -1;
+    if (widget.tab == NarrowTab.queue && oldWidget.tab != NarrowTab.queue) {
+      // didUpdateWidget 在 build 之前：直接改字段即可，无需 setState。
+      _queueMounted = true;
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final isQueue = widget.tab == NarrowTab.queue;
-    // 内容块：歌词 ↔ 队列（淡入 + 朝标签方向滑动）。
-    // 迷你信息条与底部播放条由页面在下方叠加。
-    return AnimatedSwitcher(
-      duration: const Duration(milliseconds: 250),
-      switchInCurve: Curves.easeOutCubic,
-      switchOutCurve: Curves.easeInCubic,
-      transitionBuilder: (child, animation) => _FadeSlideTransition(
-        direction: _direction,
-        animation: animation,
-        child: child,
-      ),
-      child: isQueue
-          ? KeyedSubtree(
-              key: const ValueKey('queue'),
-              child: QueueView(
-                viewModel: widget.viewModel,
-                theme: widget.theme,
-                isNarrow: true,
-                uiState: widget.uiState,
-                locateOnOpen: widget.locateOnOpen,
-              ),
-            )
-          : KeyedSubtree(
-              key: const ValueKey('lyrics'),
-              child: LyricsView(
-                controller: widget.lyricsController,
-                theme: widget.theme,
-                uiState: widget.uiState,
-                isNarrow: true,
-                hasTranslation: widget.hasTranslation,
-                loadState: widget.lyricsLoadState,
-                onToggleTranslation: widget.onToggleTranslation,
-                onTextSizeChanged: widget.onTextSizeChanged,
-                onLineTap: widget.onLineTap,
-                onOpenSettings: widget.onOpenSettings,
-              ),
+    // 歌词**常驻**：切到队列时只淡出 + 停 ticker，`LyricViewSession` 与整篇
+    // 排版都保留，切回来不再重排（原来 AnimatedSwitcher 会销毁 State，
+    // 每次切回都要重新 TextPainter.layout 整篇歌词，约 70ms）。
+    // 队列仍按需挂载：它自己的滚动恢复与「打开时定位」都依赖 initState。
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        _PanelLayer(
+          visible: !isQueue,
+          direction: -1,
+          child: LyricsView(
+            controller: widget.lyricsController,
+            theme: widget.theme,
+            uiState: widget.uiState,
+            isNarrow: true,
+            hasTranslation: widget.hasTranslation,
+            loadState: widget.lyricsLoadState,
+            onToggleTranslation: widget.onToggleTranslation,
+            onTextSizeChanged: widget.onTextSizeChanged,
+            onLineTap: widget.onLineTap,
+            onOpenSettings: widget.onOpenSettings,
+          ),
+        ),
+        if (isQueue || _queueMounted)
+          _PanelLayer(
+            visible: isQueue,
+            enterOnMount: true,
+            direction: 1,
+            onHidden: () {
+              if (mounted && widget.tab != NarrowTab.queue) {
+                setState(() => _queueMounted = false);
+              }
+            },
+            child: QueueView(
+              viewModel: widget.viewModel,
+              theme: widget.theme,
+              isNarrow: true,
+              uiState: widget.uiState,
+              locateOnOpen: widget.locateOnOpen,
             ),
+          ),
+      ],
     );
   }
 }
@@ -1056,15 +1130,14 @@ class _RightPanel extends StatefulWidget {
 }
 
 class _RightPanelState extends State<_RightPanel> {
-  // 切换方向：+1 向右（切到播放列表），-1 向左（切到歌词）。
-  int _direction = 1;
+  /// 队列层是否还挂在树上（退场动画期间保留，见 [onHidden]）。
+  late bool _queueMounted = widget.showQueue;
 
   @override
   void didUpdateWidget(_RightPanel oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.showQueue != oldWidget.showQueue) {
-      // 内容朝所点标签方向移动：播放列表（右）→ +1，歌词（左）→ -1。
-      _direction = widget.showQueue ? 1 : -1;
+    if (widget.showQueue && !oldWidget.showQueue) {
+      _queueMounted = true;
     }
   }
 
@@ -1072,41 +1145,44 @@ class _RightPanelState extends State<_RightPanel> {
   Widget build(BuildContext context) {
     return Column(
       children: [
-        // ── Content（队列 ↔ 歌词：淡入 + 朝标签方向轻滑）────
+        // ── Content（歌词常驻，队列按需挂载）────
         Expanded(
-          child: AnimatedSwitcher(
-            duration: const Duration(milliseconds: 250),
-            switchInCurve: Curves.easeOutCubic,
-            switchOutCurve: Curves.easeInCubic,
-            transitionBuilder: (child, animation) => _FadeSlideTransition(
-              direction: _direction,
-              animation: animation,
-              child: child,
-            ),
-            child: widget.showQueue
-                ? KeyedSubtree(
-                    key: const ValueKey('queue'),
-                    child: QueueView(
-                      viewModel: widget.viewModel,
-                      theme: widget.theme,
-                      uiState: widget.uiState,
-                      locateOnOpen: widget.locateOnOpen,
-                    ),
-                  )
-                : KeyedSubtree(
-                    key: const ValueKey('lyrics'),
-                    child: LyricsView(
-                      controller: widget.lyricsController,
-                      theme: widget.theme,
-                      uiState: widget.uiState,
-                      hasTranslation: widget.hasTranslation,
-                      loadState: widget.lyricsLoadState,
-                      onToggleTranslation: widget.onToggleTranslation,
-                      onTextSizeChanged: widget.onTextSizeChanged,
-                      onLineTap: widget.onLineTap,
-                      onOpenSettings: widget.onOpenSettings,
-                    ),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              _PanelLayer(
+                visible: !widget.showQueue,
+                direction: -1,
+                child: LyricsView(
+                  controller: widget.lyricsController,
+                  theme: widget.theme,
+                  uiState: widget.uiState,
+                  hasTranslation: widget.hasTranslation,
+                  loadState: widget.lyricsLoadState,
+                  onToggleTranslation: widget.onToggleTranslation,
+                  onTextSizeChanged: widget.onTextSizeChanged,
+                  onLineTap: widget.onLineTap,
+                  onOpenSettings: widget.onOpenSettings,
+                ),
+              ),
+              if (widget.showQueue || _queueMounted)
+                _PanelLayer(
+                  visible: widget.showQueue,
+                  enterOnMount: true,
+                  direction: 1,
+                  onHidden: () {
+                    if (mounted && !widget.showQueue) {
+                      setState(() => _queueMounted = false);
+                    }
+                  },
+                  child: QueueView(
+                    viewModel: widget.viewModel,
+                    theme: widget.theme,
+                    uiState: widget.uiState,
+                    locateOnOpen: widget.locateOnOpen,
                   ),
+                ),
+            ],
           ),
         ),
       ],
@@ -1206,16 +1282,20 @@ class _AppBarTab extends StatelessWidget {
 /// 多掉十几帧。
 class _RevealGate extends StatefulWidget {
   const _RevealGate({
-    required this.revealed,
+    required this.progress,
+    required this.threshold,
     required this.canShow,
     required this.child,
     this.pending,
   });
 
-  /// 展开动画是否已走完。
-  final ValueListenable<bool> revealed;
+  /// 展开进度（0 → 1）。
+  final ValueListenable<double> progress;
 
-  /// [revealed] 之外的额外条件（如歌词文档是否就绪）。
+  /// 进度达到该值才允许挂载。
+  final double threshold;
+
+  /// [progress] 之外的额外条件（如歌词文档是否就绪）。
   final bool Function() canShow;
 
   /// [canShow] 依赖的通知源；变化时重新判断一次。
@@ -1228,32 +1308,57 @@ class _RevealGate extends StatefulWidget {
 }
 
 class _RevealGateState extends State<_RevealGate> {
+  /// 兜底时限：进度过半后若面板条件仍不满足（如歌词一直停在 `loading`），
+  /// 到点无条件放行，避免右半屏永久空白。
+  static const _fallbackDelay = Duration(milliseconds: 500);
+
   bool _shown = false;
+  Timer? _fallback;
 
   @override
   void initState() {
     super.initState();
-    _shown = widget.revealed.value && widget.canShow();
-    if (!_shown) {
-      widget.revealed.addListener(_maybeShow);
-      widget.pending?.addListener(_maybeShow);
-    }
+    _shown = _reached() && widget.canShow();
+    if (_shown) return;
+    widget.progress.addListener(_maybeShow);
+    widget.pending?.addListener(_maybeShow);
+    // 进度已过半、只等面板条件时，从此刻开始计时。
+    if (_reached()) _startFallback();
   }
 
   @override
   void dispose() {
-    widget.revealed.removeListener(_maybeShow);
+    _fallback?.cancel();
+    widget.progress.removeListener(_maybeShow);
     widget.pending?.removeListener(_maybeShow);
     super.dispose();
   }
 
+  bool _reached() => widget.progress.value >= widget.threshold;
+
   void _maybeShow() {
-    if (_shown) return;
-    if (!widget.revealed.value || !widget.canShow()) return;
-    // 显示过之后不再关心：拆掉监听，逐帧零开销。
-    widget.revealed.removeListener(_maybeShow);
-    widget.pending?.removeListener(_maybeShow);
+    if (_shown || !_reached()) return;
+    _startFallback();
+    if (!widget.canShow()) return;
+    _detach();
     setState(() => _shown = true);
+  }
+
+  void _startFallback() => _fallback ??= Timer(_fallbackDelay, _forceShow);
+
+  void _forceShow() {
+    _fallback = null;
+    if (_shown || !mounted) return;
+    _detach();
+    setState(() => _shown = true);
+  }
+
+  /// 显示过之后不再关心：拆掉监听与定时器，逐帧零开销。
+  void _detach() {
+    _fallback?.cancel();
+    _fallback = null;
+    widget.progress.removeListener(_maybeShow);
+    widget.pending?.removeListener(_maybeShow);
   }
 
   @override

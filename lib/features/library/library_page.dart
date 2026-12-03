@@ -66,8 +66,23 @@ class _LibraryPageState extends State<LibraryPage> {
     if (action == ShellAction.importFolder) {
       _pickFolder();
     } else if (action == ShellAction.forceRescan) {
-      _viewModel.forceScan();
+      unawaited(_forceRescan());
     }
+  }
+
+  /// 强制刷新：扫描进行中时给出提示，而不是被单飞守卫静默忽略。
+  Future<void> _forceRescan() async {
+    final started = await _viewModel.forceScan();
+    if (!mounted || started) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          _viewModel.isScanning
+              ? context.l10n.libraryScanInProgress
+              : context.l10n.settingsForceRescanNoFolders,
+        ),
+      ),
+    );
   }
 
   @override

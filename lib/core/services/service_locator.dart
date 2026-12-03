@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:package_info_plus/package_info_plus.dart';
@@ -239,8 +240,47 @@ class ServiceLocator {
   ///
   /// [initialize] 是幂等的(`_initialization ??=`),失败后缓存的 Future
   /// 已处于 failed 状态,必须清掉才能重新执行 [_doInitialize]。
+  ///
+  /// 重试前先释放上一次已建好的服务：否则旧 `AudioEngine` 不会被销毁
+  /// （幽灵播放器仍在后台出声），[LyricsViewModel] 也会重复订阅
+  /// `currentSongNotifier`。
   static void resetInitialization() {
+    _disposeServices();
     _initialization = null;
+  }
+
+  /// 逆序释放已建服务：先拆订阅方，再关引擎与数据库。
+  static void _disposeServices() {
+    _trackNotifications?.dispose();
+    _trackNotifications = null;
+    _feedback?.dispose();
+    _feedback = null;
+    _menuService?.dispose();
+    _menuService = null;
+    _systemAccent?.dispose();
+    _systemAccent = null;
+    _mediaControls?.dispose();
+    _mediaControls = null;
+    _sleepTimer?.dispose();
+    _sleepTimer = null;
+    _lyrics?.dispose();
+    _lyrics = null;
+    _player?.dispose();
+    _player = null;
+    _folderWatcher?.dispose();
+    _folderWatcher = null;
+    _sandbox = null;
+    _songRepo = null;
+    _settings = null;
+
+    // 队列可能还有防抖窗口内未落盘的位置：等它写完再关库，避免写到已关闭
+    // 的连接上。
+    final queue = _playQueue;
+    _playQueue = null;
+    final database = _database;
+    _database = null;
+    final flush = queue?.flushPendingSave() ?? Future<void>.value();
+    unawaited(database == null ? flush : flush.then((_) => database.close()));
   }
 
   static Future<void> _doInitialize() async {

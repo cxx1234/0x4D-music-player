@@ -95,6 +95,42 @@ class _LyricsPreviewState extends State<LyricsPreview>
     _ticker = createTicker(_onTick)..start();
   }
 
+  /// 祖先滚动位置：`TickerMode` 感知不到「自己滚出视口」，设置页开着就会一直
+  /// 每帧跑。按它 + 全局矩形判断可见性。
+  ScrollPosition? _scrollPosition;
+  bool _visibilitySyncScheduled = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final position = Scrollable.maybeOf(context)?.position;
+    if (!identical(position, _scrollPosition)) {
+      _scrollPosition?.removeListener(_syncTickVisibility);
+      _scrollPosition = position;
+      position?.addListener(_syncTickVisibility);
+    }
+    _scheduleTickVisibilitySync();
+  }
+
+  /// 用 [Ticker.muted] 而不是 `stop()`：静音不重置进度，滚回来继续播。
+  void _syncTickVisibility() {
+    if (!mounted) return;
+    final box = context.findRenderObject();
+    if (box is! RenderBox || !box.hasSize) return;
+    final rect = box.localToGlobal(Offset.zero) & box.size;
+    _ticker.muted = !rect.overlaps(Offset.zero & MediaQuery.sizeOf(context));
+  }
+
+  /// 首帧还没布局时量不到矩形，推到帧后再算一次。
+  void _scheduleTickVisibilitySync() {
+    if (_visibilitySyncScheduled) return;
+    _visibilitySyncScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _visibilitySyncScheduled = false;
+      if (mounted) _syncTickVisibility();
+    });
+  }
+
   @override
   void didUpdateWidget(covariant LyricsPreview oldWidget) {
     super.didUpdateWidget(oldWidget);
@@ -106,6 +142,7 @@ class _LyricsPreviewState extends State<LyricsPreview>
 
   @override
   void dispose() {
+    _scrollPosition?.removeListener(_syncTickVisibility);
     _ticker.dispose();
     _controller.dispose();
     super.dispose();

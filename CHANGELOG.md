@@ -7,6 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- The Now Playing page can no longer end up with a permanently blank right half:
+  if the lyrics never leave the loading state, the panel is revealed anyway
+  after 500ms.
+- A force rescan triggered from Settings while another scan is running now says
+  "A scan is already running, please wait" instead of silently doing nothing.
+- Detail page top bars no longer raise an uncaught async exception when the
+  window channel is unavailable; the failure is logged and the bar keeps working.
+- Retrying startup after a failed launch now disposes the services created by
+  the failed attempt, so no orphan audio engine keeps playing in the background.
+
+### Changed
+- The lyrics/queue panel of the Now Playing page now mounts halfway through the
+  reveal animation instead of after it, so it rises together with the page
+  rather than popping in at the end.
+- Lyrics are cached per source (external `.lrc` by path, embedded lyrics by
+  audio path) with modification-time invalidation, including the parsed document
+  for each translation setting, so returning to a song or toggling the
+  translation row no longer re-reads the file or re-parses it.
+- The bottom bar reveal fallback height now matches the real band (64 instead of
+  140) and the real height is re-measured for a few frames, removing a visible
+  jump at the end of the band phase.
+- The lyrics settings preview pauses its ticker while scrolled out of view and
+  resumes without restarting the loop.
+
 ## [0.5.5] - 2026-11-30
 
 ### Added

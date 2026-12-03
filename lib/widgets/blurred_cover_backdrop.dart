@@ -53,36 +53,41 @@ class BlurredCoverBackdrop extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final dpr = MediaQuery.devicePixelRatioOf(context);
-    return ClipRect(
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          // 放大一点再模糊，边缘才不会透出底色；模糊层是静态的，不随滚动变化。
-          ImageFiltered(
-            imageFilter: ui.ImageFilter.blur(
-              sigmaX: blurSigma,
-              sigmaY: blurSigma,
-            ),
-            child: Transform.scale(
-              scale: 1.2,
-              child: LayoutBuilder(
-                builder: (context, constraints) => Image.file(
-                  File(artPath),
-                  fit: BoxFit.cover,
-                  cacheWidth: coverBackdropDecodeWidth(
-                    constraints.maxWidth,
-                    dpr,
-                    maxDecodeWidth: maxDecodeWidth,
+    // 底片自成一合成层：`ImageFiltered(sigma 48)` 是一次 saveLayer，父级任何重绘
+    // 都会重跑一遍模糊（Retina 全窗几十 ms）。它只随尺寸 / 封面路径变化，与
+    // 页面内容无关。播放页与歌手头部都用它，所以放在组件内统一生效。
+    return RepaintBoundary(
+      child: ClipRect(
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            // 放大一点再模糊，边缘才不会透出底色；模糊层是静态的，不随滚动变化。
+            ImageFiltered(
+              imageFilter: ui.ImageFilter.blur(
+                sigmaX: blurSigma,
+                sigmaY: blurSigma,
+              ),
+              child: Transform.scale(
+                scale: 1.2,
+                child: LayoutBuilder(
+                  builder: (context, constraints) => Image.file(
+                    File(artPath),
+                    fit: BoxFit.cover,
+                    cacheWidth: coverBackdropDecodeWidth(
+                      constraints.maxWidth,
+                      dpr,
+                      maxDecodeWidth: maxDecodeWidth,
+                    ),
+                    gaplessPlayback: true,
+                    errorBuilder: (context, error, stackTrace) =>
+                        fallback ?? const SizedBox.expand(),
                   ),
-                  gaplessPlayback: true,
-                  errorBuilder: (context, error, stackTrace) =>
-                      fallback ?? const SizedBox.expand(),
                 ),
               ),
             ),
-          ),
-          ColoredBox(color: scrim),
-        ],
+            ColoredBox(color: scrim),
+          ],
+        ),
       ),
     );
   }

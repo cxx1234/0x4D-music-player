@@ -87,9 +87,13 @@ class LyricsViewModel with WidgetsBindingObserver {
   /// 元数据服务（读内嵌歌词）。可注入以便测试。
   final MetadataService _metadata;
 
-  /// 内嵌歌词内存缓存（按文件路径），带文件修改时间时效：文件变化自动失效。
-  final Map<String, ({String content, int modifiedMs})> _embeddedLyricsCache =
-      {};
+  /// 歌词来源缓存（内嵌歌词与外部 `.lrc` 共用）：键为 `embedded:<音频路径>`
+  /// 或 `lrc:<路径>`，带源文件 mtime 时效：文件变化自动失效。
+  ///
+  /// 切回上一首或反复切翻译开关时，既不用重读磁盘 / 标签，也不用再起一次
+  /// 解析 isolate（实测每次 10–20ms）。FIFO 限长，避免大曲库逐首浏览后常驻内存。
+  final Map<String, _LyricsCache> _lyricsCache = {};
+  static const int _kLyricsCacheLimit = 20;
 
   /// flutter_lyric 控制器（[LyricsView] 直接消费）。
   final LyricController controller = LyricController();
@@ -101,6 +105,10 @@ class LyricsViewModel with WidgetsBindingObserver {
 
   /// 当前歌曲已经读到的原始歌词；翻译开关直接重解析，避免再次读盘。
   String? _currentContent;
+
+  /// [_currentContent] 对应的缓存项（内嵌歌词或外部 `.lrc`）。
+  /// 切翻译开关时靠它复用已解析结果。
+  _LyricsCache? _currentLyricsCache;
 
   /// 当前 controller 中的文档属于哪首歌。用于 resume 时对账：后台期间若
   /// 漏掉了 currentSongNotifier（或加载被挂起），回到前台要强制重新加载。
@@ -154,6 +162,7 @@ class LyricsViewModel with WidgetsBindingObserver {
 
     if (trackChanged) {
       _currentContent = null;
+      _currentLyricsCache = null;
       _documentSongId = null;
       _documentFilePath = null;
       // 切歌瞬间摘掉旧文档和进度源：旧歌词不能继续挂在新歌标题下，
@@ -175,19 +184,22 @@ class LyricsViewModel with WidgetsBindingObserver {
 
     // 歌词来源优先级：内嵌歌词优先，外部 `.lrc` 兜底。
     var content = !trackChanged ? _currentContent : null;
+    var cache = _currentLyricsCache;
     if (content == null) {
+      cache = null;
       if (song.hasEmbeddedLyrics == 1) {
-        content = await _readEmbeddedLyrics(song);
+        final embedded = await _readEmbeddedLyrics(song);
+        if (embedded != null && embedded.source.isNotEmpty) {
+          cache = embedded;
+          content = embedded.source;
+        }
       }
       if (content == null) {
         final path = resolveLrcPath(song);
         if (path != null) {
-          try {
-            content = await File(path).readAsString();
-          } catch (e, s) {
-            AppLogger.warning('Lyric', 'Failed to read lyrics: $path', e, s);
-            content = null;
-          }
+          final found = await _readExternalLyrics(path);
+          cache = found;
+          content = found?.source;
         }
       }
     }
@@ -196,6 +208,7 @@ class LyricsViewModel with WidgetsBindingObserver {
     if (generation != _loadGeneration || !_isCurrent(song)) return;
 
     _currentContent = content;
+    _currentLyricsCache = cache;
     _documentSongId = song.id;
     _documentFilePath = song.filePath;
 
@@ -226,7 +239,7 @@ class LyricsViewModel with WidgetsBindingObserver {
       controller.progressSource = _progressSource;
     }
 
-    await _loadLyricText(content, generation: generation);
+    await _loadLyricText(content, generation: generation, cache: cache);
     if (generation != _loadGeneration) return;
     loadStateNotifier.value = LyricLoadState.ready;
   }
@@ -311,15 +324,38 @@ class LyricsViewModel with WidgetsBindingObserver {
   /// 正则探测 + 双语拆分 + 逐行 parse 全是同步的，实测会在**帧外**占住 UI
   /// isolate 数十毫秒（进播放页那一下的 `gap`），而这一步与渲染无关。
   /// `LyricDocument` / `LyricLine` / `LyricWord` 都是纯数据，可跨 isolate 传递。
-  Future<void> _loadLyricText(String content, {required int generation}) async {
+  Future<void> _loadLyricText(
+    String content, {
+    required int generation,
+    _LyricsCache? cache,
+  }) async {
     // 翻译副行：翻译开关开启 且 界面语言为中文才显示（英文界面暂未提供
     // 英文翻译源，隐藏中文翻译副行）。
     final includeTranslation = _showTranslation && _isChineseUi();
-    final parsed = await _parseOffIsolate(content, includeTranslation);
+    // 来源稳定的歌词直接复用上次的解析结果（切歌回头 / 切翻译开关）。
+    final parsed = cache == null
+        ? await _parseOffIsolate(content, includeTranslation)
+        : await _parseCached(cache, includeTranslation);
     // 解析期间切歌 / 重载了翻译：丢弃过期结果。
     if (generation != _loadGeneration) return;
     hasTranslationNotifier.value = parsed.hasTranslation;
     controller.loadDocument(parsed.document);
+  }
+
+  /// 解析已缓存的歌词：同一份来源 + 同一翻译开关只解析一次。
+  Future<({LyricDocument document, bool hasTranslation})> _parseCached(
+    _LyricsCache cache,
+    bool includeTranslation,
+  ) async {
+    final hit = cache.parsed[includeTranslation];
+    if (hit != null) return hit;
+    final parsed = await _parseOffIsolate(cache.source, includeTranslation);
+    // 解析期间来源可能已被改写（mtime 变了，缓存项已被替换）：只在仍是同一个
+    // 对象时写回，避免把旧内容的解析结果挂到新缓存项上。
+    if (identical(_lyricsCache[cache.key], cache)) {
+      cache.parsed[includeTranslation] = parsed;
+    }
+    return parsed;
   }
 
   /// 后台 isolate 解析；起不来（受限环境）时退回同步，保证歌词不会丢。
@@ -338,21 +374,20 @@ class LyricsViewModel with WidgetsBindingObserver {
     }
   }
 
-  /// 读取内嵌歌词，带内存缓存 + 文件修改时间时效。
-  Future<String?> _readEmbeddedLyrics(Song song) async {
-    final key = song.filePath;
+  /// 读取内嵌歌词，带内存缓存 + 音频文件 mtime 时效。
+  ///
+  /// 无内嵌歌词时也缓存空文本（negative cache），避免每次切回来都重读标签；
+  /// 返回项的 [source] 可能为空，调用方据此继续找外部 `.lrc`。
+  Future<_LyricsCache?> _readEmbeddedLyrics(Song song) async {
+    final key = 'embedded:${song.filePath}';
     // 时效判断：文件修改时间变化则缓存失效（外部工具改了标签后重读）。
     final modifiedMs = await _fileModifiedMs(song.filePath);
-    final cached = _embeddedLyricsCache[key];
-    if (cached != null && cached.modifiedMs == modifiedMs) {
-      return cached.content.isEmpty ? null : cached.content;
-    }
+    final cached = _lyricsCache[key];
+    if (cached != null && cached.modifiedMs == modifiedMs) return cached;
     final content = await _metadata.readEmbeddedLyrics(song.filePath);
-    _embeddedLyricsCache[key] = (
-      content: content ?? '',
-      modifiedMs: modifiedMs,
+    return _putCache(
+      _LyricsCache(key: key, modifiedMs: modifiedMs, source: content ?? ''),
     );
-    return content;
   }
 
   Future<int> _fileModifiedMs(String path) async {
@@ -363,6 +398,41 @@ class LyricsViewModel with WidgetsBindingObserver {
     }
   }
 
+  /// 读取外部 `.lrc`，带内存缓存 + 修改时间时效。
+  ///
+  /// 读取失败（文件被删 / 无权限）时返回 null，并清掉该路径的缓存项。
+  Future<_LyricsCache?> _readExternalLyrics(String path) async {
+    final key = 'lrc:$path';
+    final modifiedMs = await _fileModifiedMs(path);
+    final cached = _lyricsCache[key];
+    // stat 失败（0）时不信缓存：文件可能已删除，旧内容不能继续显示。
+    if (modifiedMs != 0 && cached != null && cached.modifiedMs == modifiedMs) {
+      return cached;
+    }
+    try {
+      return _putCache(
+        _LyricsCache(
+          key: key,
+          modifiedMs: modifiedMs,
+          source: await File(path).readAsString(),
+        ),
+      );
+    } catch (e, s) {
+      AppLogger.warning('Lyric', 'Failed to read lyrics: $path', e, s);
+      _lyricsCache.remove(key);
+      return null;
+    }
+  }
+
+  /// 写入缓存并按 FIFO 限长淘汰。
+  _LyricsCache _putCache(_LyricsCache entry) {
+    _lyricsCache[entry.key] = entry;
+    if (_lyricsCache.length > _kLyricsCacheLimit) {
+      _lyricsCache.remove(_lyricsCache.keys.first);
+    }
+    return entry;
+  }
+
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _player.currentSongNotifier.removeListener(_onSongChanged);
@@ -371,4 +441,24 @@ class LyricsViewModel with WidgetsBindingObserver {
     hasTranslationNotifier.dispose();
     loadStateNotifier.dispose();
   }
+}
+
+/// 一份歌词来源的缓存项：原文 + 按翻译开关分档的解析结果。
+///
+/// 内嵌歌词与外部 `.lrc` 共用，[key] 形如 `embedded:<音频路径>` / `lrc:<路径>`。
+/// [LyricDocument] / [LyricLine] 都是不可变纯数据（构造时 `List.unmodifiable`），
+/// 多个消费方共享同一实例是安全的。
+class _LyricsCache {
+  _LyricsCache({
+    required this.key,
+    required this.modifiedMs,
+    required this.source,
+  });
+
+  final String key;
+  final int modifiedMs;
+  final String source;
+
+  /// key = 是否包含翻译副行。
+  final Map<bool, ({LyricDocument document, bool hasTranslation})> parsed = {};
 }
