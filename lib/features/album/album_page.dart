@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../core/constants/layout.dart';
+import '../../core/constants/list_density.dart';
 import '../../core/database/database.dart';
 import '../../core/services/service_locator.dart';
 import '../../core/utils/duration_format.dart';
@@ -424,6 +425,8 @@ class _AlbumDetailContentState extends State<_AlbumDetailContent> {
                     final isCurrent = song.id == player.currentSong?.id;
                     return SongTile(
                       song: song,
+                      // 专辑详情固定紧凑档：曲目表一行一首，不随全局密度变化。
+                      density: ListDensity.albumDetail,
                       isCurrentSong: isCurrent,
                       isPlaying: isCurrent && player.isPlaying,
                       onTap: () => ServiceLocator.player.playFromList(

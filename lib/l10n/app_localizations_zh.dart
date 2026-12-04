@@ -264,7 +264,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsAccentTitle => '主题色';
 
   @override
-  String get settingsAccentSubtitle => '选择界面强调色或跟随系统';
+  String get settingsAccentSubtitle => '选择界面强调色';
 
   @override
   String get settingsThemeTitle => '主题模式';
@@ -283,6 +283,18 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get settingsNowPlayingFillSubtitle => '播放时底栏背景从左向右显示进度';
+
+  @override
+  String get settingsListDensityTitle => '列表密度';
+
+  @override
+  String get settingsListDensitySubtitle => '作用于音乐库、歌手、我的收藏、播放列表';
+
+  @override
+  String get listDensityComfortable => '舒适';
+
+  @override
+  String get listDensityCompact => '紧凑';
 
   @override
   String get settingsLogsTitle => '日志';

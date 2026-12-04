@@ -605,7 +605,7 @@ abstract class AppLocalizations {
   /// Settings row subtitle.
   ///
   /// In en, this message translates to:
-  /// **'Pick an accent color or follow the system'**
+  /// **'Pick the interface accent color'**
   String get settingsAccentSubtitle;
 
   /// Settings row title.
@@ -643,6 +643,30 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The bar background fills left to right while playing'**
   String get settingsNowPlayingFillSubtitle;
+
+  /// Settings row title (Appearance section).
+  ///
+  /// In en, this message translates to:
+  /// **'List density'**
+  String get settingsListDensityTitle;
+
+  /// Settings row subtitle; names the lists the setting applies to.
+  ///
+  /// In en, this message translates to:
+  /// **'Applies to the library, artists, favorites and playlists'**
+  String get settingsListDensitySubtitle;
+
+  /// List density option: two-line rows.
+  ///
+  /// In en, this message translates to:
+  /// **'Comfortable'**
+  String get listDensityComfortable;
+
+  /// List density option: single-line rows.
+  ///
+  /// In en, this message translates to:
+  /// **'Compact'**
+  String get listDensityCompact;
 
   /// Settings row that opens the log viewer.
   ///

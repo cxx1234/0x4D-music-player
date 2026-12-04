@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../core/constants/layout.dart';
+import '../../core/constants/list_density.dart';
 import '../../core/database/database.dart';
 import '../../core/services/service_locator.dart';
 import '../../core/utils/cover_palette.dart';
@@ -18,6 +19,7 @@ import '../../widgets/context_menu.dart';
 import '../../widgets/detail_top_bar.dart';
 import '../../widgets/hover_play_avatar.dart';
 import '../../widgets/index_scrollbar.dart';
+import '../../widgets/list_density_builder.dart';
 import '../../widgets/list_item_tile.dart';
 import '../../widgets/page_toolbar.dart';
 import '../../widgets/play_all_button.dart';
@@ -150,10 +152,18 @@ class _ArtistsPageState extends State<ArtistsPage> {
   }
 
   Widget _buildList(List<Artist> artists) {
+    // 局部订阅密度：本页在 Shell 里是 `const ArtistsPage()`，父级重建传下来的
+    // 还是同一个 widget 对象，被 Element 短路后本页根本不会 build（Pitfalls C21）。
+    return ListDensityBuilder(
+      builder: (context, density) => _buildArtistListView(artists, density),
+    );
+  }
+
+  Widget _buildArtistListView(List<Artist> artists, ListDensity density) {
     return IndexScrollbar(
       controller: _scrollController,
       itemCount: artists.length,
-      itemExtent: 72,
+      itemExtent: density.rowHeight,
       letterOfIndex: (i) =>
           indexLetterFor(artists[i].nameSortKey, artists[i].name),
       child: Material(
@@ -162,26 +172,46 @@ class _ArtistsPageState extends State<ArtistsPage> {
         child: ListView.builder(
           controller: _scrollController,
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-          itemExtent: 72,
+          itemExtent: density.rowHeight,
           itemCount: artists.length,
           itemBuilder: (context, index) {
             final artist = artists[index];
             final stats = _viewModel.statsFor(artist);
             final albumCount = stats.albumCount;
             final songCount = stats.songCount;
+            final statsText = albumCount > 0
+                ? '${context.l10n.artistSongs(songCount)}'
+                      ' · ${context.l10n.artistAlbums(albumCount)}'
+                : context.l10n.artistSongs(songCount);
             return ListItemTile(
+              density: density,
               leading: HoverPlayAvatar(
                 label: artist.name,
+                // 头像直径跟随行高，否则紧凑档会顶满整行。
+                size: density.coverSize,
                 // 无歌曲时不构建播放态，悬停仍是普通头像。
                 enabled: songCount > 0,
                 onPlayAll: () => _playAllSongs(artist),
               ),
               title: artist.name,
-              subtitle: albumCount > 0
-                  ? '${context.l10n.artistSongs(songCount)}'
-                        ' · ${context.l10n.artistAlbums(albumCount)}'
-                  : context.l10n.artistSongs(songCount),
-              trailing: const Icon(Icons.chevron_right),
+              // 计数跟着密度走：舒适档是「名字 / 计数」两行（与歌曲行同一节奏，
+              // 名字也能吃满整行宽度）；紧凑档只有一行，计数挪到行尾箭头左侧。
+              subtitle: density.isCompact ? null : statsText,
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (density.isCompact) ...[
+                    Text(
+                      statsText,
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+                  const Icon(Icons.chevron_right),
+                ],
+              ),
               onTap: () => _openArtistDetail(context, artist),
               // 右键：与歌曲行同一位置（行尾菜单槽位）。
               onSecondaryTap: (rowContext) =>
@@ -584,7 +614,10 @@ class _ArtistDetailContentState extends State<_ArtistDetailContent>
         children: [
           KeyedSubtree(
             key: _viewportKey,
-            child: _buildScrollView(theme, heroTint),
+            child: ListDensityBuilder(
+              builder: (context, density) =>
+                  _buildScrollView(theme, heroTint, density),
+            ),
           ),
           // 「歌曲」标题滚到顶栏下方就由这个副本接住，歌曲行从它后面滑过。
           // 吸附瞬间从顶栏下方滑入 8px：快速滚动时看不见生硬的切换。
@@ -608,7 +641,11 @@ class _ArtistDetailContentState extends State<_ArtistDetailContent>
     );
   }
 
-  Widget _buildScrollView(ThemeData theme, ArtistHeroTint heroTint) {
+  Widget _buildScrollView(
+    ThemeData theme,
+    ArtistHeroTint heroTint,
+    ListDensity density,
+  ) {
     return CustomScrollView(
       controller: _scroll,
       slivers: [
@@ -707,6 +744,7 @@ class _ArtistDetailContentState extends State<_ArtistDetailContent>
               final isCurrent = song.id == player.currentSong?.id;
               return SongTile(
                 song: song,
+                density: density,
                 isCurrentSong: isCurrent,
                 isPlaying: isCurrent && player.isPlaying,
                 // 页头已写歌手名，行内只留专辑（同一歌手下逐行不同）。

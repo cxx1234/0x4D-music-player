@@ -84,12 +84,13 @@ class ShrinkableTrailing extends StatelessWidget {
 ///    右缘比所有 ListTile 行凸出 8px；
 /// 2. leading 图标自动 `onSurfaceVariant` —— 自拼 `Row` 里的裸 `Icon` 拿不到
 ///    ListTile 注入的 `IconTheme`，会退回 M2 遗留的固定纯黑/纯白；
-/// 3. 行高 [kHeight] = 72 —— 与列表行（`SongTile.kRowHeight`）一致，
-///    避免 ListTile 自然高度 71 与自拼 `SizedBox(72)` 混用差 1px。
+/// 3. 行高 [kHeight] = 72 —— 设置页固定值，**不随列表密度变化**
+///    （紧凑档只影响歌曲/实体列表），避免 ListTile 自然高度 71 与自拼
+///    `SizedBox(72)` 混用差 1px。
 ///
 /// 标题 / 副标题走 [OptionRowText]，与 ListTile 行同款。
 class OptionRow extends StatelessWidget {
-  /// 行高：与列表行（`SongTile.kRowHeight`）一致。
+  /// 行高：设置页固定 72，不随列表密度变化。
   static const double kHeight = 72;
 
   /// 左右内边距：与 M3 `ListTile` 默认值一致（左 16、右 24）。

@@ -11,8 +11,10 @@ import '../../core/utils/duration_format.dart';
 import '../../core/utils/logger.dart';
 import '../../widgets/cached_album_art.dart';
 import '../../l10n/l10n.dart';
+import '../../core/constants/list_density.dart';
 import '../../widgets/detail_header.dart';
 import '../../widgets/detail_top_bar.dart';
+import '../../widgets/list_density_builder.dart';
 import '../../widgets/song_tile.dart';
 import '../song_info/song_info_dialog.dart';
 import 'add_songs_sheet.dart';
@@ -339,6 +341,13 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
 
   /// 歌曲列表：默认普通列表（显示序号，不可拖拽）；开启排序后为可拖拽列表。
   Widget _buildSongListView(ThemeData theme) {
+    // 局部订阅密度，避免本页保持打开时改设置不生效。
+    return ListDensityBuilder(
+      builder: (context, density) => _buildSongListBody(theme, density),
+    );
+  }
+
+  Widget _buildSongListBody(ThemeData theme, ListDensity density) {
     final list = _reorderMode
         ? ReorderableListView.builder(
             scrollController: _scroll,
@@ -346,13 +355,13 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
             buildDefaultDragHandles: false,
             onReorderItem: _onReorder,
             itemCount: _songs.length,
-            itemBuilder: (context, index) => _songRow(theme, index),
+            itemBuilder: (context, index) => _songRow(theme, index, density),
           )
         : ListView.builder(
             controller: _scroll,
             padding: kDetailSongListPadding,
             itemCount: _songs.length,
-            itemBuilder: (context, index) => _songRow(theme, index),
+            itemBuilder: (context, index) => _songRow(theme, index, density),
           );
     return Material(
       type: MaterialType.transparency,
@@ -361,16 +370,23 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
     );
   }
 
-  Widget _songRow(ThemeData theme, int index) {
+  Widget _songRow(ThemeData theme, int index, ListDensity density) {
     final song = _songs[index];
     final isCurrent = song.id == ServiceLocator.player.currentSong?.id;
-    return _buildSongRow(theme, song, index, isCurrent);
+    return _buildSongRow(theme, song, index, isCurrent, density);
   }
 
-  Widget _buildSongRow(ThemeData theme, Song song, int index, bool isCurrent) {
+  Widget _buildSongRow(
+    ThemeData theme,
+    Song song,
+    int index,
+    bool isCurrent,
+    ListDensity density,
+  ) {
     return SongTile(
       key: ValueKey(song.id),
       song: song,
+      density: density,
       isCurrentSong: isCurrent,
       isPlaying: isCurrent && ServiceLocator.player.isPlaying,
       // 排序模式下关掉右键：行左槽已经是拖拽把手，再弹菜单只会打架。
@@ -386,8 +402,8 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
             ReorderableDragStartListener(
               index: index,
               child: SizedBox(
-                width: 36,
-                height: 32,
+                width: density.leadingSlotWidth,
+                height: density.leadingSlotHeight,
                 child: Center(
                   child: Icon(
                     Icons.drag_handle,
@@ -398,10 +414,12 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
               ),
             )
           else
+            // 序号靠右对齐：间距不随位数变化（与 SongTile 内置序号槽位同一规则）。
             SizedBox(
-              width: 36,
-              height: 32,
-              child: Center(
+              width: density.leadingSlotWidth,
+              height: density.leadingSlotHeight,
+              child: Align(
+                alignment: Alignment.centerRight,
                 child: Text(
                   '${index + 1}',
                   maxLines: 1,
@@ -414,21 +432,23 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
                 ),
               ),
             ),
-          // 序号/拖拽把手与封面间距（翻倍，避免贴住封面）
-          const SizedBox(width: 8),
+          // 与「封面 → 标题」同宽：一行里两种间距必须相等，否则视觉上会歪。
+          SizedBox(width: density.titleGap),
           SizedBox(
-            width: 40,
-            height: 40,
+            width: density.coverSize,
+            height: density.coverSize,
             child: ClipRRect(
-              borderRadius: BorderRadius.circular(6),
+              borderRadius: BorderRadius.circular(density.coverRadius),
               child: CachedAlbumArt(
                 albumArtFilePath: song.albumArtFilePath,
                 hasEmbeddedArt: song.hasEmbeddedArt == 1,
-                size: 40,
-                borderRadius: 6,
+                size: density.coverSize,
+                borderRadius: density.coverRadius,
               ),
             ),
           ),
+          // 行首块尾部补白：只把「封面 → 标题」补到 titleGap，右侧间距不变。
+          SizedBox(width: density.leadingEndPadding),
         ],
       ),
       menuBuilder: (song) => [

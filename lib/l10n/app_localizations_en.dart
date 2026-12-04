@@ -272,8 +272,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsAccentTitle => 'Accent color';
 
   @override
-  String get settingsAccentSubtitle =>
-      'Pick an accent color or follow the system';
+  String get settingsAccentSubtitle => 'Pick the interface accent color';
 
   @override
   String get settingsThemeTitle => 'Theme';
@@ -295,6 +294,19 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get settingsNowPlayingFillSubtitle =>
       'The bar background fills left to right while playing';
+
+  @override
+  String get settingsListDensityTitle => 'List density';
+
+  @override
+  String get settingsListDensitySubtitle =>
+      'Applies to the library, artists, favorites and playlists';
+
+  @override
+  String get listDensityComfortable => 'Comfortable';
+
+  @override
+  String get listDensityCompact => 'Compact';
 
   @override
   String get settingsLogsTitle => 'Logs';

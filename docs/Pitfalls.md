@@ -555,12 +555,33 @@
 - **复发提示**：凡是 `ShaderMask` / 任何“回调只在状态里变、widget 本身没有其他变化”
   的 setter，先看它是不是做了相等短路；命中就改用每次新建的闭包。
 
+### C21. 2026-12-04 保活页是 const 实例时，上层整树重建传不下来
+
+- **症状**：设置 › 外观 › 列表密度改「紧凑」后，切回音乐库行高变了，切回**歌手**
+  页还是旧的 72；两者读的是同一个设置。
+- **根因**：`ShellPage._pageFor` 对保活页返回的是 `const ArtistsPage()`。设置变化
+  触发 `MaterialApp` 整树重建后，`Element.updateChild` 看到 `child.widget ==
+  newWidget`（同一个 const 实例）直接 return，`_ArtistsPageState.build` 根本没跑
+  —— 而它正是在 build 里读 `settings.listDensity`。音乐库页带参数、不是 const
+  实例，所以重建正常，看起来像"只有歌手页坏了"。
+- **实证**：父级重建后，`const` 子组件的 build 计数不变，非 const 子组件 +1。
+- **修法**：不依赖"上游帮我重建"，改成局部订阅 —— `ListDensityBuilder`
+  （`lib/widgets/list_density_builder.dart`）把 `ValueListenableBuilder` 包在列表
+  外层，密度变化只重建该子树；`itemExtent` 与行组件的 `density` 都从它的 builder
+  参数取，天然同源。
+- **护栏**：`list_density_builder.dart` 与 `settings_service.listDensityNotifier`
+  的注释；`docs/UI-Rules.md` §6。
+- **复发提示**：任何"保活页读全局设置"的 UI，先确认该页 widget 是不是 const 实例。
+  是就局部订阅（推荐），而不是靠整树重建；`_pageFor` 里的 const 也**不要**为了
+  这个去删 —— 下一个人加回来就又坏一次。
+
 ## D. 领域事故索引（细节留在原文档）
 
 | 症状 | 出处 |
 | --- | --- |
 | macOS 绿钮点击变全屏（应为最大化）；副作用：窗口再也无法全屏 | `UI-Rules.md` §2.1 |
 | 无 ID3 的歌曲行内容整体偏上 8px | `UI-Rules.md` §6 |
+| 改完列表密度，歌手页不刷新（音乐库正常） | 本册 C21 |
 | 当前播放高亮只在音乐库出现、播放/暂停图标不刷新 | `UI-Rules.md` §6.1 |
 | 卡片 elevation 阴影在 Impeller 上有 ~20ms raster 尖峰 | `UI-Rules.md` §4.3 |
 | HUD 与 SnackBar 抢位置 / 连按 ⌘↑ 攒一串提示 | `UI-Rules.md` §7 |

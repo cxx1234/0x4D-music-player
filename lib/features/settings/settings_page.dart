@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../core/constants/list_density.dart';
 import '../../core/models/accent_color.dart';
 import '../../core/services/album_art_cache_service.dart';
 import '../../core/services/service_locator.dart';
@@ -47,6 +48,9 @@ class _SettingsPageState extends State<SettingsPage> {
   /// 底栏播放进度填充开关（启动时从设置读取，默认开）。
   bool _nowPlayingBarFill = true;
 
+  /// 歌曲列表显示密度（启动时从设置读取，默认舒适档）。
+  ListDensity _listDensity = ListDensity.comfortable;
+
   /// 睡眠定时「到点先播完当前曲」开关（启动时从设置读取，默认关）。
   bool _sleepTimerFinishCurrentTrack = false;
 
@@ -70,6 +74,7 @@ class _SettingsPageState extends State<SettingsPage> {
       _locale = ServiceLocator.settings.localeName;
       _accent = ServiceLocator.settings.accentColor;
       _nowPlayingBarFill = ServiceLocator.settings.nowPlayingBarFill;
+      _listDensity = ServiceLocator.settings.listDensity;
       _sleepTimerFinishCurrentTrack =
           ServiceLocator.settings.sleepTimerFinishCurrentTrack;
       _showPlaybackNotification =
@@ -152,6 +157,24 @@ class _SettingsPageState extends State<SettingsPage> {
     ThemeMode.light => Icons.light_mode_outlined,
     ThemeMode.dark => Icons.dark_mode_outlined,
   };
+
+  /// 列表密度 → 展示文案。
+  String _listDensityLabel(ListDensity density) => switch (density) {
+    ListDensity.comfortable => context.l10n.listDensityComfortable,
+    ListDensity.compact => context.l10n.listDensityCompact,
+  };
+
+  /// 列表密度 → 图标（分段按钮窄版用）。
+  IconData _listDensityIcon(ListDensity density) => switch (density) {
+    ListDensity.comfortable => Icons.view_agenda_outlined,
+    ListDensity.compact => Icons.view_headline,
+  };
+
+  /// 切换列表密度（UI 状态 + 写盘；MaterialApp 监听 listDensityNotifier 重建）。
+  void _setListDensity(ListDensity density) {
+    setState(() => _listDensity = density);
+    ServiceLocator.settings.setListDensity(density);
+  }
 
   /// 切换界面语言（UI 状态 + 写盘；MaterialApp 监听 localeNotifier 重建）。
   void _setLocale(String value) {
@@ -570,6 +593,41 @@ class _SettingsPageState extends State<SettingsPage> {
             },
           ),
           _buildAccentRow(theme),
+          // 列表密度：只影响歌曲/实体列表，不影响设置页行高与播放队列。
+          LayoutBuilder(
+            builder: (context, constraints) {
+              // 与主题行同一断点：放不下文字版分段的宽度收成图标 + tooltip。
+              final compact = constraints.maxWidth < 590;
+              return OptionRow(
+                icon: Icons.format_list_bulleted,
+                title: context.l10n.settingsListDensityTitle,
+                subtitle: context.l10n.settingsListDensitySubtitle,
+                trailing: ShrinkableTrailing(
+                  child: SegmentedButton<ListDensity>(
+                    showSelectedIcon: false,
+                    segments: [
+                      for (final density in ListDensity.values)
+                        if (compact)
+                          ButtonSegment(
+                            value: density,
+                            icon: Icon(_listDensityIcon(density)),
+                            tooltip: _listDensityLabel(density),
+                          )
+                        else
+                          ButtonSegment(
+                            value: density,
+                            icon: Icon(_listDensityIcon(density)),
+                            label: Text(_listDensityLabel(density)),
+                          ),
+                    ],
+                    selected: {_listDensity},
+                    onSelectionChanged: (selection) =>
+                        _setListDensity(selection.first),
+                  ),
+                ),
+              );
+            },
+          ),
           // 「歌词显示」二级页：字号 / 翻译 /（后续）样式与动效。
           ListTile(
             minTileHeight: OptionRow.kHeight,

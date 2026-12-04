@@ -192,6 +192,47 @@
   收藏 / 播放列表详情 / 播放队列保持默认。收窄后首选字段为空会回落到另一项，副标题不会
   整行消失，72 行高与垂直居中不受影响（`hasSubtitle` 与渲染共用同一份解析）。
   回归测试：`test/song_tile_subtitle_test.dart`。
+- **列表密度两档**（2026-12-04）：`ListDensity`（`lib/core/constants/list_density.dart`）
+  是行高的**唯一出处** —— 舒适 = 72 / 封面 44 / 两行；紧凑 = 48 / 封面 32 / 单行
+  「标题 · 歌手」。`SongTile` / `ListItemTile` 读调用方传入的 `density`，音乐库 /
+  歌手 / 专辑详情 / 我的收藏 / 播放列表详情五个列表同时用它算 `ListView.itemExtent`
+  与 `IndexScrollbar.itemExtent`（三者必须同源，见上文 72 的教训）。
+  - 紧凑档单行用 `Text.rich` 拼「标题 · 首选字段」：用 `Row` + 两个 `Flexible`
+    会两边都被截断。首选字段跟 `SongSubtitleMode` 走（歌手页仍是专辑）。
+  - 行内可见间距取 `ListDensity.titleGap`（舒适 16 / 紧凑 24）：
+    「序号 → 封面」「封面 → 标题」都用它。
+    ⚠️ **不要把这个值直接喂给 `ListTile.horizontalTitleGap`** —— Flutter 的实现里
+    `titleStart = leading 宽 + gap`、`trailing` 前面也留同一个 `gap`，改它标题
+    **右侧**（→ 时长/菜单）会一起变宽。所以 `horizontalTitleGap` 恒为
+    `ListDensity.horizontalTitleGap`（16），多出来的左侧间距在行首块尾部补
+    `ListDensity.leadingEndPadding`（紧凑 8 / 舒适 0）。
+  - **序号必须右对齐**（`SongTile` 内置序号槽位、播放列表详情的自拼槽位）：
+    居中时槽位余量随位数变化（1 位数两侧各空 11、3 位数只空 4），序号到下一列
+    的间距就时大时小；右对齐后恒等于 `titleGap`。
+  - **序号槽位宽度两档都取 28**（`ListDensity.leadingSlotWidth`）：宽度只跟
+    「最多几位数」有关，跟着密度变会让右对齐的序号在两档间左右跳（用户反馈的
+    "宽版数字更靠右"）。28 是"左空当别太大"与"装得下 3 位数"的折中
+    （bodySmall 3 位数约 20px）。高度可以随档位缩（32 / 28）。
+  - 播放列表详情的行首封面也走 `density.coverSize` / `coverRadius`（紧凑 32/4），
+    不要留写死的 40 —— 那会让带数字的行明显比别的行"胖"。
+  - 封面上的播放中等化器三根柱子的宽度/间距/高度按图标尺寸派生 —— 写死 `3+1`
+    会在 14 的盒子里横向溢出 1px。
+  - 改密度靠**局部订阅**：列表外层包 `ListDensityBuilder`
+    （`lib/widgets/list_density_builder.dart`），它监听
+    `SettingsService.listDensityNotifier` 只重建该子树。**不要**指望 `MaterialApp`
+    整树重建把保活页带出来 —— 那些页是 `const ArtistsPage()` 之类的 const 实例，
+    会被 identical-widget 短路（`Pitfalls.md` C21）。
+  - **不跟随**：设置页 `OptionRow`（固定 72）、专辑/播放列表网格（另一条轴，未做）。
+  - **歌手行按密度换排法**（2026-12-05）：舒适档是「名字 / 计数」两行（与歌曲行
+    同一节奏，名字也能吃满整行）；紧凑档只有一行，计数挪到行尾箭头左侧。
+    不要两档都用行尾计数 —— 舒适档下中间会空出一大片，行也变得不"厚"。
+  - **播放队列固定紧凑档**（`ListDensity.queue`，2026-12-04）：队列是密集操作
+    列表、且行内不显示封面。行高与行组件都读同一个 `_kQueueDensity`，
+    `_kQueueTileExtent`／`locateCurrent` 的 `index * extent` 偏移因此自动跟随，
+    不要在那里再写死 72。
+  - **专辑详情的歌曲区固定紧凑档**（`ListDensity.albumDetail`，2026-12-04）：那里
+    是按碟/轨序排的曲目表、行数少，一行一首更贴近曲目表；**不**随全局密度变化。
+    要改哪页的适用范围，改的是这个作用域判断，不要再加新设置项。
 - **多碟标头不画线**（2026-11-29）：`Disc N` 显示为全大写 `DISC N`，`labelMedium`
   + 主色 + w700 + `letterSpacing: 1.2`，上间距 32、下 8。列表行本身无线，靠字体
   对比（大写字标）而不是线条分组；试过的「第 2 张碟起加上方 hairline」观感偏表格，已弃用。

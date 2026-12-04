@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:txvziwm/core/constants/list_density.dart';
 import 'package:txvziwm/core/services/settings_service.dart';
 
 /// AppSettings 的持久化契约（表驱动）。
@@ -26,6 +27,7 @@ void main() {
     _Field('lyricLineTransition', 'classic', 'spring'),
     _Field('lyricSlideAlignment', 'left', 'right'),
     _Field('nowPlayingBarFill', true, false),
+    _Field('listDensity', 'comfortable', 'compact'),
     _Field('sleepTimerFinishCurrentTrack', false, true),
     _Field('showPlaybackNotification', true, false),
   ];
@@ -87,6 +89,7 @@ void main() {
           lyricLineTransition: 'spring',
           lyricSlideAlignment: 'right',
           nowPlayingBarFill: false,
+          listDensity: 'compact',
           sleepTimerFinishCurrentTrack: true,
           showPlaybackNotification: false,
         )
@@ -120,6 +123,15 @@ void main() {
 
   test('未知界面语言回退 system（不锁死在不支持的语言上）', () {
     expect(AppSettings.fromJson({'locale': 'ja'}).locale, 'system');
+  });
+
+  test('未知列表密度回退舒适档（老配置/脏数据都不该缩小行高）', () {
+    expect(
+      ListDensity.fromName(
+        AppSettings.fromJson({'listDensity': 'tiny'}).listDensity,
+      ),
+      ListDensity.comfortable,
+    );
   });
 }
 

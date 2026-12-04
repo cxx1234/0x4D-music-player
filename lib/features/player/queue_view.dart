@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../../core/constants/list_density.dart';
 import '../../core/database/database.dart';
 import '../../core/services/player_service.dart';
 import '../../l10n/app_localizations.dart';
@@ -185,9 +186,11 @@ class _QueueViewState extends State<QueueView> {
     super.dispose();
   }
 
-  // 队列固定行高：itemExtent 保证滚动偏移精确（index * extent），
+  // 队列固定紧凑档：itemExtent 保证滚动偏移精确（index * extent），
   // 不会像“逐行估算高度”那样在大列表下累积误差导致高亮滚动失效。
-  static const double _kQueueTileExtent = 72;
+  // 行高与行组件必须同源，都读 [_kQueueDensity]。
+  static const ListDensity _kQueueDensity = ListDensity.queue;
+  static double get _kQueueTileExtent => _kQueueDensity.rowHeight;
 
   // 当前项距视口顶部的预留：避开顶部边缘淡出（约 24 高）。
   static const double _kCurrentTopInset = 30;
@@ -681,6 +684,8 @@ class _QueueViewState extends State<QueueView> {
       child: SongTile(
         key: key,
         song: song,
+        // 队列固定紧凑档（不随设置），与 [_kQueueTileExtent] 同源。
+        density: _kQueueDensity,
         isCurrentSong: isCurrent,
         // 队列行以 leading（播放图标/序号）指示当前项，且不显示封面，
         // 故 isPlaying 实际不参与绘制；仍按统一约定传入。
@@ -702,54 +707,62 @@ class _QueueViewState extends State<QueueView> {
                 });
               }
             : (isCurrent ? null : () => vm.jumpTo(_toLogicalIndex(index))),
-        leading: _deleteMode
-            ? Checkbox(
-                value: _selectedIndices.contains(index),
-                onChanged: (checked) {
-                  setState(() {
-                    if (checked == true) {
-                      _selectedIndices.add(index);
-                    } else {
-                      _selectedIndices.remove(index);
-                    }
-                  });
-                },
-              )
-            : _reorderMode
-            ? ReorderableDragStartListener(
-                index: index,
-                child: SizedBox(
-                  width: 36,
-                  height: 32,
-                  child: Center(
-                    child: Icon(
-                      Icons.drag_handle,
-                      size: 20,
-                      color: theme.colorScheme.onSurfaceVariant,
+        // 尾部补白把「槽位 → 标题」补到与其它列表一致的紧凑档间距；
+        // 序号右对齐，间距不随位数变化。
+        leading: Padding(
+          padding: EdgeInsetsDirectional.only(
+            end: _kQueueDensity.leadingEndPadding,
+          ),
+          child: _deleteMode
+              ? Checkbox(
+                  value: _selectedIndices.contains(index),
+                  onChanged: (checked) {
+                    setState(() {
+                      if (checked == true) {
+                        _selectedIndices.add(index);
+                      } else {
+                        _selectedIndices.remove(index);
+                      }
+                    });
+                  },
+                )
+              : _reorderMode
+              ? ReorderableDragStartListener(
+                  index: index,
+                  child: SizedBox(
+                    width: _kQueueDensity.leadingSlotWidth,
+                    height: _kQueueDensity.leadingSlotHeight,
+                    child: Center(
+                      child: Icon(
+                        Icons.drag_handle,
+                        size: 20,
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
                     ),
                   ),
-                ),
-              )
-            : SizedBox(
-                width: 36,
-                height: 32,
-                child: Center(
-                  child: isCurrent
-                      ? Icon(
-                          Icons.play_arrow_rounded,
-                          color: theme.colorScheme.primary,
-                          size: 20,
-                        )
-                      : Text(
-                          '${index + 1}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: theme.colorScheme.onSurfaceVariant,
+                )
+              : SizedBox(
+                  width: _kQueueDensity.leadingSlotWidth,
+                  height: _kQueueDensity.leadingSlotHeight,
+                  child: Align(
+                    alignment: Alignment.centerRight,
+                    child: isCurrent
+                        ? Icon(
+                            Icons.play_arrow_rounded,
+                            color: theme.colorScheme.primary,
+                            size: 20,
+                          )
+                        : Text(
+                            '${index + 1}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
                           ),
-                        ),
+                  ),
                 ),
-              ),
+        ),
       ),
     );
   }

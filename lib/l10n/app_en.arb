@@ -341,7 +341,7 @@
   "@settingsAccentTitle": {
     "description": "Settings row title."
   },
-  "settingsAccentSubtitle": "Pick an accent color or follow the system",
+  "settingsAccentSubtitle": "Pick the interface accent color",
   "@settingsAccentSubtitle": {
     "description": "Settings row subtitle."
   },
@@ -368,6 +368,22 @@
   "settingsNowPlayingFillSubtitle": "The bar background fills left to right while playing",
   "@settingsNowPlayingFillSubtitle": {
     "description": "Settings row subtitle."
+  },
+  "settingsListDensityTitle": "List density",
+  "@settingsListDensityTitle": {
+    "description": "Settings row title (Appearance section)."
+  },
+  "settingsListDensitySubtitle": "Applies to the library, artists, favorites and playlists",
+  "@settingsListDensitySubtitle": {
+    "description": "Settings row subtitle; names the lists the setting applies to."
+  },
+  "listDensityComfortable": "Comfortable",
+  "@listDensityComfortable": {
+    "description": "List density option: two-line rows."
+  },
+  "listDensityCompact": "Compact",
+  "@listDensityCompact": {
+    "description": "List density option: single-line rows."
   },
   "settingsLogsTitle": "Logs",
   "@settingsLogsTitle": {

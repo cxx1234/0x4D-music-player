@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
+import '../../core/constants/list_density.dart';
 import '../../core/constants/motion.dart';
 import '../../core/database/database.dart';
 import '../../core/database/song_sort_order.dart';
@@ -17,6 +18,7 @@ import '../../l10n/l10n.dart';
 import '../../widgets/animated_collapse.dart';
 import '../../widgets/card_surface.dart';
 import '../../widgets/index_scrollbar.dart';
+import '../../widgets/list_density_builder.dart';
 import '../../widgets/page_toolbar.dart';
 import '../../widgets/search_empty_state.dart';
 import '../../widgets/song_tile.dart';
@@ -621,37 +623,51 @@ class _LibraryPageState extends State<LibraryPage> {
   }
 
   Widget _buildSongList(ThemeData theme, List<Song> songs) {
+    // 行高唯一出处：列表 itemExtent 与行组件必须读同一个 density。
+    // 局部订阅而不是等页面级重建：Shell 的保活页可以是 const widget，
+    // 上层重建会被 identical-widget 短路（见 ListDensityBuilder 注释）。
     return Expanded(
-      child: IndexScrollbar(
-        controller: _songScrollController,
-        itemCount: songs.length,
-        itemExtent: 72,
-        letterOfIndex: (i) => _letterForSong(songs[i]),
-        child: Material(
-          type: MaterialType.transparency,
-          clipBehavior: Clip.hardEdge,
-          child: ListView.builder(
-            controller: _songScrollController,
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-            itemExtent: 72,
-            itemCount: songs.length,
-            itemBuilder: (context, index) {
-              final song = songs[index];
-              final isCurrentSong = song.id == _viewModel.currentSong?.id;
-              return SongTile(
-                song: song,
-                isCurrentSong: isCurrentSong,
-                isPlaying: isCurrentSong && _viewModel.isPlaying,
-                onTap: () => _viewModel.playSongsFromList(songs, index),
-                menuBuilder: (song) => songMenuItems(context.l10n, song),
-                onMenuSelected: (song, value) async {
-                  await handleSongMenuAction(context, song, value);
-                  // 菜单动作（下一首播放/加入队列/加入播放列表/喜欢）都不改变本
-                  // 列表内容，无需整表重查（原先每次动作都跑一次全量查询）。
-                },
-              );
-            },
-          ),
+      child: ListDensityBuilder(
+        builder: (context, density) =>
+            _buildSongListView(songs: songs, density: density),
+      ),
+    );
+  }
+
+  Widget _buildSongListView({
+    required List<Song> songs,
+    required ListDensity density,
+  }) {
+    return IndexScrollbar(
+      controller: _songScrollController,
+      itemCount: songs.length,
+      itemExtent: density.rowHeight,
+      letterOfIndex: (i) => _letterForSong(songs[i]),
+      child: Material(
+        type: MaterialType.transparency,
+        clipBehavior: Clip.hardEdge,
+        child: ListView.builder(
+          controller: _songScrollController,
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+          itemExtent: density.rowHeight,
+          itemCount: songs.length,
+          itemBuilder: (context, index) {
+            final song = songs[index];
+            final isCurrentSong = song.id == _viewModel.currentSong?.id;
+            return SongTile(
+              song: song,
+              density: density,
+              isCurrentSong: isCurrentSong,
+              isPlaying: isCurrentSong && _viewModel.isPlaying,
+              onTap: () => _viewModel.playSongsFromList(songs, index),
+              menuBuilder: (song) => songMenuItems(context.l10n, song),
+              onMenuSelected: (song, value) async {
+                await handleSongMenuAction(context, song, value);
+                // 菜单动作（下一首播放/加入队列/加入播放列表/喜欢）都不改变本
+                // 列表内容，无需整表重查（原先每次动作都跑一次全量查询）。
+              },
+            );
+          },
         ),
       ),
     );

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import '../constants/list_density.dart';
 import '../database/song_sort_order.dart';
 import '../models/accent_color.dart';
 import '../models/lyric_distance_blur_level.dart';
@@ -91,6 +92,9 @@ class AppSettings {
   /// 底栏是否显示「按播放进度填充」背景效果。
   final bool nowPlayingBarFill;
 
+  /// 歌曲列表显示密度（[ListDensity.name]：comfortable / compact）。
+  final String listDensity;
+
   /// 睡眠定时到点后是否先播完当前曲目再停止。
   ///
   /// `false`（默认）= 到点立即淡出暂停；`true` = 到点后转为"播完当前曲目再停"。
@@ -122,6 +126,7 @@ class AppSettings {
     this.lyricLineTransition = 'classic',
     this.lyricSlideAlignment = 'left',
     this.nowPlayingBarFill = true,
+    this.listDensity = 'comfortable',
     this.sleepTimerFinishCurrentTrack = false,
     this.showPlaybackNotification = true,
   });
@@ -148,6 +153,7 @@ class AppSettings {
     'lyricLineTransition': lyricLineTransition,
     'lyricSlideAlignment': lyricSlideAlignment,
     'nowPlayingBarFill': nowPlayingBarFill,
+    'listDensity': listDensity,
     'sleepTimerFinishCurrentTrack': sleepTimerFinishCurrentTrack,
     'showPlaybackNotification': showPlaybackNotification,
   };
@@ -187,6 +193,7 @@ class AppSettings {
       lyricLineTransition: json['lyricLineTransition'] as String? ?? 'classic',
       lyricSlideAlignment: json['lyricSlideAlignment'] as String? ?? 'left',
       nowPlayingBarFill: json['nowPlayingBarFill'] as bool? ?? true,
+      listDensity: json['listDensity'] as String? ?? 'comfortable',
       sleepTimerFinishCurrentTrack:
           json['sleepTimerFinishCurrentTrack'] as bool? ?? false,
       // 旧版本写出的是 showTrackChangeNotification：读它兜底，老配置无需迁移。
@@ -216,6 +223,7 @@ class AppSettings {
     String? lyricLineTransition,
     String? lyricSlideAlignment,
     bool? nowPlayingBarFill,
+    String? listDensity,
     bool? sleepTimerFinishCurrentTrack,
     bool? showPlaybackNotification,
   }) {
@@ -239,6 +247,7 @@ class AppSettings {
       lyricLineTransition: lyricLineTransition ?? this.lyricLineTransition,
       lyricSlideAlignment: lyricSlideAlignment ?? this.lyricSlideAlignment,
       nowPlayingBarFill: nowPlayingBarFill ?? this.nowPlayingBarFill,
+      listDensity: listDensity ?? this.listDensity,
       sleepTimerFinishCurrentTrack:
           sleepTimerFinishCurrentTrack ?? this.sleepTimerFinishCurrentTrack,
       showPlaybackNotification:
@@ -430,6 +439,24 @@ class SettingsService {
     await _save();
   }
 
+  /// 歌曲列表显示密度（默认舒适档；老配置缺失该键）。
+  ListDensity get listDensity => ListDensity.fromName(_settings.listDensity);
+
+  /// 列表密度变化通知：驱动列表页**局部**重建（`ListDensityBuilder`）。
+  ///
+  /// 不走 `MaterialApp` 整树重建：`ShellPage` 的保活页是 const 实例
+  /// （`const ArtistsPage()`），父级重建会被 identical-widget 短路吃掉，
+  /// 整树重建并不能保证它们真的 build（见 `docs/Pitfalls.md` C21）。
+  final ValueNotifier<ListDensity> listDensityNotifier =
+      ValueNotifier<ListDensity>(ListDensity.comfortable);
+
+  /// 持久化列表密度并广播变化。
+  Future<void> setListDensity(ListDensity density) async {
+    _settings = _settings.copyWith(listDensity: density.name);
+    listDensityNotifier.value = density;
+    await _save();
+  }
+
   Future<void> initialize() async {
     if (_initialized) return;
 
@@ -479,6 +506,9 @@ class SettingsService {
 
     // 同步底栏填充开关（默认开；老配置文件缺失该键时保持 true）。
     nowPlayingBarFillNotifier.value = _settings.nowPlayingBarFill;
+
+    // 同步列表密度（默认舒适档；老配置文件缺失该键时保持默认）。
+    listDensityNotifier.value = listDensity;
 
     _initialized = true;
   }

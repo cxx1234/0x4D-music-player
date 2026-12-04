@@ -8,8 +8,8 @@ const Duration _kFadeDuration = Duration(milliseconds: 160);
 
 /// 行首首字头像：桌面端悬停（或键盘聚焦到所在行）时，圆圈变成「播放全部」按钮。
 ///
-/// 供歌手列表等「点行进详情」的实体列表复用。直径 44 与 `SongTile` 默认封面
-/// 同宽，保证各列表标题左对齐。
+/// 供歌手列表等「点行进详情」的实体列表复用。默认直径 44 与 `SongTile` 舒适档
+/// 封面同宽；紧凑列表传 `size: ListDensity.compact.coverSize` 保持标题左对齐。
 ///
 /// - **只在桌面平台构建播放态**：触屏没有 hover，点行仍进详情页播放
 ///   （与封面卡同一套约定，见 `docs/UI-Rules.md`）。
@@ -23,10 +23,14 @@ class HoverPlayAvatar extends StatefulWidget {
     required this.label,
     required this.onPlayAll,
     this.enabled = true,
+    this.size = kSize,
   });
 
-  /// 与 `SongTile` 默认封面同宽的直径。
+  /// 与 `SongTile` 舒适档封面同宽的默认直径。
   static const double kSize = 44;
+
+  /// 实际边长；紧凑列表传列表密度的封面尺寸。
+  final double size;
 
   /// 圆圈里的首字；空串时显示「?」。
   final String label;
@@ -58,7 +62,7 @@ class _HoverPlayAvatarState extends State<HoverPlayAvatar> {
   Widget _buildAvatar() {
     final theme = Theme.of(context);
     return CircleAvatar(
-      radius: HoverPlayAvatar.kSize / 2,
+      radius: widget.size / 2,
       backgroundColor: theme.colorScheme.primaryContainer,
       child: Text(
         widget.label.isNotEmpty ? widget.label[0].toUpperCase() : '?',
@@ -90,7 +94,7 @@ class _HoverPlayAvatarState extends State<HoverPlayAvatar> {
       onEnter: (_) => _setHovering(true),
       onExit: (_) => _setHovering(false),
       child: SizedBox.square(
-        dimension: HoverPlayAvatar.kSize,
+        dimension: widget.size,
         child: Stack(
           fit: StackFit.expand,
           children: [
@@ -110,6 +114,7 @@ class _HoverPlayAvatarState extends State<HoverPlayAvatar> {
                     child: _PlayAllButton(
                       tooltip: context.l10n.playerPlayAll,
                       onTap: widget.onPlayAll,
+                      size: widget.size,
                     ),
                   ),
                 ),
@@ -124,10 +129,15 @@ class _HoverPlayAvatarState extends State<HoverPlayAvatar> {
 
 /// 盖住整个头像的「播放全部」圆钮：主题色实心底 + 白箭头。
 class _PlayAllButton extends StatelessWidget {
-  const _PlayAllButton({required this.tooltip, required this.onTap});
+  const _PlayAllButton({
+    required this.tooltip,
+    required this.onTap,
+    required this.size,
+  });
 
   final String tooltip;
   final VoidCallback onTap;
+  final double size;
 
   @override
   Widget build(BuildContext context) {
@@ -144,7 +154,8 @@ class _PlayAllButton extends StatelessWidget {
           child: Center(
             child: Icon(
               Icons.play_arrow_rounded,
-              size: 24,
+              // 播放按钮随头像缩放：32 的头像里 24 会顶满。
+              size: size * 0.55,
               color: scheme.onPrimary,
             ),
           ),

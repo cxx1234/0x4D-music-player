@@ -5,6 +5,31 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.8] - 2026-12-05
+
+### Added
+- Settings › Appearance gained a "List density" choice. "Compact" uses 48px rows
+  with a 32px cover and folds the title and artist onto one line
+  (`Title · Artist`), fitting about 50% more songs on screen; "Comfortable"
+  keeps the previous two-line 72px rows and stays the default. It applies to the
+  library, artist, favorites and playlist detail lists. The album detail track
+  list is always compact, since its disc/track table reads better one line per
+  track. Compact rows give the cover a wider gap before the title (24 instead of
+  16), and the mini equalizer on a playing cover scales with the artwork.
+  Numbered rows use the same gap between the track number and the cover as
+  between the cover and the title, with numbers right-aligned so the gap no
+  longer shifts with 1-, 2- or 3-digit numbering. The track-number column keeps
+  the same width in both densities, so the number stays put when switching
+  modes; the playlist detail cover follows the row density too. The now-playing queue is always compact (48px,
+  one line per track), since it is a dense, cover-less list; its scroll-extent
+  math reads the same density value.
+  Settings rows, the play queue and the cover grids keep their own spacing.
+
+### Changed
+- Artist rows follow the density: comfortable keeps the two-line layout (name,
+  then "N songs · M albums" underneath), while compact moves that summary to the
+  end of the single-line row, just before the chevron.
+
 ## [0.5.7] - 2026-12-04
 
 ### Added
