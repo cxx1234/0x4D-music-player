@@ -10,9 +10,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Album and playlist grid cards expose their actions on the artwork on desktop.
   Hovering a card, or tabbing into it, fades in a play button in the middle of
-  the cover and a "more" button in its bottom-right corner (160ms). Play starts
-  the whole album/playlist through the same path as the menu entry, and the
-  "more" button opens the same card menu as long-press and right-click.
+  the cover and a "more" button in its bottom-right corner (160ms). Both scale
+  with the card (play button 40-64, "more" 16-26) so they no longer dominate a
+  narrow grid cell. Play starts the whole album/playlist through the same path
+  as the menu entry, and the "more" button opens the same card menu as
+  long-press and right-click. The play button uses a muted theme tint at rest,
+  then grows 8% and turns fully opaque under the pointer.
 - Album cards gained a long-press menu entry, so touch users keep a way into the
   card menu.
 
@@ -21,6 +24,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   titles now use the full card width. On touch platforms neither cover action is
   built (matching Apple Music): long-press opens the menu and tapping the card
   still opens the detail page.
+- Tooltips across the app now wait 400ms before appearing and stay for 3s
+  instead of showing instantly for 1.5s, so sweeping the pointer over a row of
+  buttons no longer machine-guns them. The timing lives in the tooltip theme;
+  only the distance is per-widget, and the cover play button sits 40px below its
+  larger circle.
 
 ### Fixed
 - The card menu button's ink highlight is now clipped to a circle instead of a

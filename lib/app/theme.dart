@@ -124,6 +124,13 @@ class AppTheme {
       popupMenuTheme: PopupMenuThemeData(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       ),
+      // tooltip 只在主题里定一次（见 `docs/UI-Rules.md` §21）：默认 waitDuration
+      // 是 0，鼠标掠过一排按钮会连环弹；showDuration 1.5s 读不完中英混排的提示。
+      // 组件不要再各自传这两个值，需要偏离时只覆盖 verticalOffset。
+      tooltipTheme: const TooltipThemeData(
+        waitDuration: Duration(milliseconds: 400),
+        showDuration: Duration(seconds: 3),
+      ),
     );
   }
 }

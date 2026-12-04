@@ -13,6 +13,7 @@ import 'helpers/l10n.dart';
 /// - 触屏：没有 hover，两个动作不构建；长按仍是菜单入口。
 
 Widget _harness({
+  Size size = const Size(200, 260),
   VoidCallback? onTap,
   VoidCallback? onLongPress,
   VoidCallback? onPlay,
@@ -22,8 +23,8 @@ Widget _harness({
     home: Scaffold(
       body: Center(
         child: SizedBox(
-          width: 200,
-          height: 260,
+          width: size.width,
+          height: size.height,
           child: CoverCard(
             cover: const ColoredBox(color: Colors.blue),
             title: 'Album',
@@ -116,6 +117,31 @@ void main() {
         await gesture.moveTo(const Offset(10, 10));
         await tester.pumpAndSettle();
         expect(_revealOpacities(tester), everyElement(0));
+      },
+    );
+
+    testWidgets(
+      '播放按钮与三点随卡片尺寸缩放：小格子不会被控件占满封面',
+      variant: TargetPlatformVariant.desktop(),
+      (tester) async {
+        double iconSize(IconData icon) =>
+            tester.widget<Icon>(find.byIcon(icon)).size!;
+
+        await tester.pumpWidget(
+          _harness(size: const Size(140, 184), onPlay: () {}, onMore: () {}),
+        );
+        final smallPlay = iconSize(Icons.play_arrow_rounded);
+        final smallMore = iconSize(Icons.more_vert);
+
+        await tester.pumpWidget(
+          _harness(size: const Size(260, 342), onPlay: () {}, onMore: () {}),
+        );
+        final largePlay = iconSize(Icons.play_arrow_rounded);
+        final largeMore = iconSize(Icons.more_vert);
+
+        expect(smallPlay, lessThan(largePlay));
+        expect(smallMore, lessThan(largeMore));
+        expect(smallMore, lessThan(smallPlay));
       },
     );
 
