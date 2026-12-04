@@ -18,6 +18,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   then grows 8% and turns fully opaque under the pointer.
 - Album cards gained a long-press menu entry, so touch users keep a way into the
   card menu.
+- Artist rows expose "play all" on the initial-letter avatar on desktop. Hovering
+  the avatar, or tabbing onto the row, fades the letter out and a play button in
+  (160ms, with tooltip), so a whole artist plays without opening the detail page.
+  The play button only takes its own hit area: clicking the avatar without the
+  reveal still opens the artist. Touch platforms build no play state, and artists
+  without songs keep the plain avatar; the row's context menu shares the same
+  playback path.
 
 ### Changed
 - The "more" button moved out of the text block onto the cover, so grid card

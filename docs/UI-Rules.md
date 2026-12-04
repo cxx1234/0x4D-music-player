@@ -764,3 +764,23 @@
   `verticalOffset`：默认 24 对 56 的播放圆太挤，`CoverCard` 给 40。
 - **文案**照旧走 ARB；`Tooltip` 同时承担语义标签，所以只有「控件旁边已经有字」
   的地方才加 `excludeFromSemantics`（例：侧栏选中项），避免读屏重复播报。
+
+## 22. 歌手行首头像悬停播放（2026-12-04）
+
+- **落点**：歌手列表（`ArtistsPage._buildList`）的首字圆圈换成了
+  `HoverPlayAvatar`（`lib/widgets/hover_play_avatar.dart`），`ListItemTile` 本身
+  不感知播放语义。直径仍是 44，颜色仍取 `primaryContainer` / `onPrimaryContainer`。
+- **形态 = ▶ + Tooltip，不是文字**：44 直径放不下「播放全部」，悬停/聚焦时圆圈
+  淡出换成实心 `primary` 圆底 + 白色播放图标，tooltip 复用 `playerPlayAll`。
+  淡入 160ms + 从 0.9 缩放，与封面卡同一节奏。
+- **只在桌面构建播放态**（macOS / Windows / Linux）：触屏没有 hover，点行仍是
+  进详情页再播放，不占位、不留常显按钮。
+- **手势隔离**：播放钮只吃自己的命中区，未显形时 `IgnorePointer` 让点击穿透到
+  行，点头像 = 进详情；显形后点头像 = 播放全部，不跳页。
+- **键盘**：头像用 `Focus.maybeOf` 盯住所在行的 InkWell 焦点节点，行获得焦点即
+  显形，再 Tab 进入播放键；隐藏态 `IgnorePointer` + `ExcludeFocus`，不给看不
+  见的按钮留 Tab 站点。
+- **没有可播歌曲**（`songCount == 0`）时不构建播放态，悬停仍是普通头像；右键
+  菜单的「播放全部」与头像共用 `_playAllSongs`，空列表回落 `artistNoPlayable`。
+- 回归测试：`test/hover_play_avatar_test.dart`（隐藏态点击穿透、悬停显形并触
+  发播放、移出后隐藏、键盘 Tab 显形并激活、触屏与空歌手不构建）。

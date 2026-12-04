@@ -16,6 +16,7 @@ import '../../widgets/artist_hero.dart';
 import '../../widgets/cached_album_art.dart';
 import '../../widgets/context_menu.dart';
 import '../../widgets/detail_top_bar.dart';
+import '../../widgets/hover_play_avatar.dart';
 import '../../widgets/index_scrollbar.dart';
 import '../../widgets/list_item_tile.dart';
 import '../../widgets/page_toolbar.dart';
@@ -94,7 +95,7 @@ class _ArtistsPageState extends State<ArtistsPage> {
               ? Expanded(child: SearchEmptyState(query: _query))
               : _buildEmptyState(theme)
         else
-          Expanded(child: _buildList(theme, artists)),
+          Expanded(child: _buildList(artists)),
       ],
     );
   }
@@ -148,7 +149,7 @@ class _ArtistsPageState extends State<ArtistsPage> {
     );
   }
 
-  Widget _buildList(ThemeData theme, List<Artist> artists) {
+  Widget _buildList(List<Artist> artists) {
     return IndexScrollbar(
       controller: _scrollController,
       itemCount: artists.length,
@@ -169,17 +170,11 @@ class _ArtistsPageState extends State<ArtistsPage> {
             final albumCount = stats.albumCount;
             final songCount = stats.songCount;
             return ListItemTile(
-              leading: CircleAvatar(
-                // 44 直径，与 SongTile 默认封面同宽，保证标题位置一致
-                radius: 22,
-                backgroundColor: theme.colorScheme.primaryContainer,
-                child: Text(
-                  artist.name.isNotEmpty ? artist.name[0].toUpperCase() : '?',
-                  style: TextStyle(
-                    color: theme.colorScheme.onPrimaryContainer,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
+              leading: HoverPlayAvatar(
+                label: artist.name,
+                // 无歌曲时不构建播放态，悬停仍是普通头像。
+                enabled: songCount > 0,
+                onPlayAll: () => _playAllSongs(artist),
               ),
               title: artist.name,
               subtitle: albumCount > 0
@@ -220,7 +215,11 @@ class _ArtistsPageState extends State<ArtistsPage> {
       ],
     );
     if (value != 'play' || !mounted) return;
+    await _playAllSongs(artist);
+  }
 
+  /// 播放某位歌手的全部歌曲；右键菜单「播放全部」与行首头像的悬停按钮共用。
+  Future<void> _playAllSongs(Artist artist) async {
     final songs = await ServiceLocator.songRepo.getSongsByArtist(artist.id);
     if (!mounted) return;
     if (songs.isEmpty) {
