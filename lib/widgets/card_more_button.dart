@@ -1,0 +1,40 @@
+import 'package:flutter/material.dart';
+
+/// 圆底：半透明黑。三点直接压在封面图上，靠它保证任何底色下都看得清。
+const Color _kChipColor = Color(0x73000000); // black @ 45%
+
+/// 封面右下角的「更多」三点。
+///
+/// 直接压在封面图上，所以不用主题色（亮色封面上会糊成一片）：半透明黑底 +
+/// 白图标，任何封面都有对比度。显隐、命中与焦点由 `CoverCard` 统一控制。
+class CardMoreButton extends StatelessWidget {
+  const CardMoreButton({super.key, required this.tooltip, required this.onTap});
+
+  /// 命中区边长。与原先播放列表页的三点盒子一致，不额外放大点击面。
+  static const double size = 20;
+
+  final String tooltip;
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        // 带色 Material（而不是 transparency）才能让水波画在底色之上。
+        color: _kChipColor,
+        shape: const CircleBorder(),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          customBorder: const CircleBorder(),
+          child: const SizedBox.square(
+            dimension: size,
+            child: Icon(Icons.more_vert, size: 14, color: Colors.white),
+          ),
+        ),
+      ),
+    );
+  }
+}

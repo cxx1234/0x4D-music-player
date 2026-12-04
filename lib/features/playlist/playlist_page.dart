@@ -346,17 +346,7 @@ class _PlaylistPageState extends State<PlaylistPage> {
   Future<void> _handlePlaylistMenu(Playlist playlist, String value) async {
     switch (value) {
       case 'play':
-        final songs = await ServiceLocator.songRepo.getSongsInPlaylist(
-          playlist.id,
-        );
-        if (!mounted) return;
-        if (songs.isEmpty) {
-          ScaffoldMessenger.of(
-            context,
-          ).showSnackBar(SnackBar(content: Text(context.l10n.playlistEmpty)));
-        } else {
-          ServiceLocator.player.playFromList(songs, startIndex: 0);
-        }
+        await _playPlaylist(playlist);
         break;
       case 'rename':
         await _rename(playlist);
@@ -368,6 +358,21 @@ class _PlaylistPageState extends State<PlaylistPage> {
         await _delete(playlist);
         break;
     }
+  }
+
+  /// 播放整个播放列表：菜单「播放」与卡片悬停播放按钮共用。
+  Future<void> _playPlaylist(Playlist playlist) async {
+    final songs = await ServiceLocator.songRepo.getSongsInPlaylist(
+      playlist.id,
+    );
+    if (!mounted) return;
+    if (songs.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.l10n.playlistEmpty)),
+      );
+      return;
+    }
+    ServiceLocator.player.playFromList(songs, startIndex: 0);
   }
 
   /// 导出播放列表为 M3U 文件。
@@ -641,20 +646,11 @@ class _PlaylistPageState extends State<PlaylistPage> {
                     onLongPress: () => _showPlaylistMenu(playlist, cardContext),
                     // 右键走同一个菜单：三种入口共用，位置与动画完全一致。
                     onSecondaryTap: (ctx) => _showPlaylistMenu(playlist, ctx),
-                    trailing: Tooltip(
-                      message: context.l10n.commonMore,
-                      child: InkWell(
-                        onTap: () => _showPlaylistMenu(playlist, cardContext),
-                        // 命中区就是这 20×20 盒子（与原来 PopupMenuButton 的
-                        // child 模式一致）；三点与长按走同一个菜单，锚点都是
-                        // 整张卡片，所以两处弹出来的动画完全一样。
-                        child: const SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: Icon(Icons.more_vert, size: 16),
-                        ),
-                      ),
-                    ),
+                    // 悬停动作（桌面）：中央播放按钮 + 右下角三点；三点与长按、
+                    // 右键共用一个菜单，锚点都是整张卡片，弹出来的动画完全一样。
+                    onPlay: () => _playPlaylist(playlist),
+                    playTooltip: context.l10n.playerPlay,
+                    onMore: () => _showPlaylistMenu(playlist, cardContext),
                   ),
                 );
               }, childCount: playlists.length),

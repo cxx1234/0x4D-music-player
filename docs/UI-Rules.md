@@ -446,6 +446,8 @@
 - **排序 / 删除模式下关掉右键**：那些模式里行上的手势已经是拖拽 / 勾选。
   `SongTile.contextMenuEnabled: false`（播放列表详情 `!_reorderMode`）、队列行
   传 `!_deleteMode && !_reorderMode`。
+- 网格卡片的三点在桌面悬停时才出现（封面右下角），显隐规则见 §20；专辑卡片
+  因此补了长按入口，触屏仍能开菜单。
 - 锚点由组件自己的 `onSecondaryTap` 回调交给调用方（`CardSurface` / `CoverCard` /
   `SongTile` / `ListItemTile` 都带），**必须现取** —— 网格/列表滚过之后控件位置
   就变了。`overlayRectOf` 对拿不到 `RenderBox` 的 context（Sliver 的 `itemBuilder`）
@@ -710,3 +712,37 @@
   `playerPlayRandomLibrary`（空态按钮 + 播放键 tooltip 共用）。
 - **全局迷你底栏不在此列**：无曲目时它的播放键仍禁用（入口只在播放页，避免在所有
   页面都能“突然放歌”）。要统一时把兜底提到共用层，两处都调。
+
+## 20. 封面卡悬停动作（2026-12-04）
+
+专辑 / 播放列表网格的 `CoverCard` 把播放与菜单入口放在封面上，只在桌面出现。
+
+- **只在桌面构建**：`switch (defaultTargetPlatform)` 判定 macOS / Windows / Linux。
+  触屏没有 hover，两个动作**直接不构建**（跟随 Apple Music：长按出菜单、点卡片进
+  详情页播放），所以不留任何常显按钮或占位。
+- **布局**：播放按钮 **56** 圆、**居中**；三点 20×20，**封面右下角**（inset 8）。
+  两者都叠在 `Stack` 上（`Center` / `Positioned`），不参与布局 —— 显隐不会让
+  标题/副标题重排，文本区也不再为三点永久预留宽度。
+- **配色**：不用实心主题色 —— 亮色封面上会刺眼。播放按钮是**低饱和度、略透明的
+  主题色圆底**（HSL 饱和度 ×0.5、亮度 ≤0.34、alpha 0.82）+ **实心白图标**。
+  30% 白圆试过，浅色封面上会和封面融成一片、只剩白箭头浮着；压暗的主题色才能
+  让白箭头在亮底/暗底上都立得住。悬停遮罩保持 `black @36%`。三点用半透明黑圆
+  （`black @45%`）+ 白图标：小图标需要更实的底。
+- **显隐触发 = 悬停或焦点**：`hovering || focusWithin`。
+  `Focus(canRequestFocus: false, skipTraversal: true)` 只用来观察子树焦点
+  （`FocusNode.hasFocus` 已包含后代），自己不占 Tab 站点：Tab 到卡片 → 动作
+  显形 → 再 Tab 就到播放/三点，空格激活。
+- **隐藏态必须 `IgnorePointer` + `ExcludeFocus`**：`IgnorePointer` 只重写
+  `hitTest`，挡不住焦点；隐形但可聚焦会让空格激活看不见的按钮（与
+  `test/keyboard_focus_test.dart` 同一类回归）。
+- **遮罩永不接点击**：悬停时封面压 `black @28%`（与 `song_tile` 的播放遮罩同源），
+  白图标在亮封面上才有对比度。这层的 `IgnorePointer` 恒为真，否则点封面进不了详情。
+- **播放按钮只吃自己的命中区**：点封面其他位置仍是 `onTap`（打开详情）。
+- **按钮自身悬停再放大 8%**（160ms）：卡片显形只是整体淡入，看不出「这个圆可点」；
+  放大要落在按钮自己身上，而不是整卡。
+- **文案复用现成 key**：播放按钮 tooltip 用专辑的 `playerPlayAll`、歌单的
+  `playerPlay`；三点 `commonMore`。没有新增 ARB key。
+- **触屏的菜单入口**：三点不构建，所以专辑卡片补了 `onLongPress`（歌单卡片本来
+  就有）。长按 / 鼠标右键 / 三点三处共用同一个菜单函数，锚点都是整张卡片。
+- 回归测试：`test/cover_card_test.dart`（隐藏态点击穿透、悬停显形并各自触发、
+  移出后隐藏、键盘 Tab 显形并激活、触屏不构建且长按可用）。

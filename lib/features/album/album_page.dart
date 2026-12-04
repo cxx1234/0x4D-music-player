@@ -173,17 +173,27 @@ class _AlbumsPageState extends State<AlbumsPage> {
         itemCount: albums.length,
         itemBuilder: (context, index) {
           final album = albums[index];
-          return CoverCard(
-            cover: CachedAlbumArt(
-              albumArtFilePath: album.albumArtFilePath,
-              hasEmbeddedArt: album.albumArtFilePath != null,
-              size: double.infinity,
-              borderRadius: 0,
+          // Builder 提供卡片自身的 context：菜单锚点要取卡片自己的 RenderBox
+          // （itemBuilder 的 context 会解析到 RenderSliverGrid）。
+          return Builder(
+            builder: (cardContext) => CoverCard(
+              cover: CachedAlbumArt(
+                albumArtFilePath: album.albumArtFilePath,
+                hasEmbeddedArt: album.albumArtFilePath != null,
+                size: double.infinity,
+                borderRadius: 0,
+              ),
+              title: album.name,
+              subtitle: _albumSubtitle(context.l10n, album),
+              onTap: () => _openAlbumDetail(context, album),
+              // 触屏没有三点，长按是卡片菜单的唯一入口。
+              onLongPress: () => _showAlbumMenu(album, cardContext),
+              onSecondaryTap: (ctx) => _showAlbumMenu(album, ctx),
+              // 悬停动作（桌面）：中央播放按钮 + 右下角三点。
+              onPlay: () => _playAlbum(album),
+              playTooltip: context.l10n.playerPlayAll,
+              onMore: () => _showAlbumMenu(album, cardContext),
             ),
-            title: album.name,
-            subtitle: _albumSubtitle(context.l10n, album),
-            onTap: () => _openAlbumDetail(context, album),
-            onSecondaryTap: (cardContext) => _showAlbumMenu(album, cardContext),
           );
         },
       ),
@@ -196,7 +206,7 @@ class _AlbumsPageState extends State<AlbumsPage> {
     ).push(MaterialPageRoute(builder: (_) => AlbumDetailPage(album: album)));
   }
 
-  /// 专辑卡片的右键菜单：播放全部 / 添加到播放队列。
+  /// 专辑卡片的菜单：长按 / 鼠标右键 / 封面右下角三点**三处共用**。
   ///
   /// 不设「打开详情」——点卡片本身就是打开详情，右键重列一遍是重复项。菜单同
   /// 播放列表卡片那一套（从卡片底边向上长出来），两处观感一致。
@@ -215,22 +225,35 @@ class _AlbumsPageState extends State<AlbumsPage> {
     );
     if (value == null || !mounted) return;
 
+    switch (value) {
+      case 'play':
+        await _playAlbum(album);
+      case 'queue':
+        final songs = await _albumSongs(album);
+        if (songs == null) return;
+        // 空队列时 addToQueue 会自动开始播放（与歌曲菜单同一入口语义）。
+        await ServiceLocator.player.addToQueue(songs);
+    }
+  }
+
+  /// 播放整张专辑：菜单「播放全部」与卡片悬停播放按钮共用。
+  Future<void> _playAlbum(Album album) async {
+    final songs = await _albumSongs(album);
+    if (songs == null) return;
+    ServiceLocator.player.playFromList(songs, startIndex: 0);
+  }
+
+  /// 取专辑内歌曲；空专辑弹提示并返回 `null`。
+  Future<List<Song>?> _albumSongs(Album album) async {
     final songs = await ServiceLocator.songRepo.getSongsByAlbum(album.id);
-    if (!mounted) return;
+    if (!mounted) return null;
     if (songs.isEmpty) {
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text(context.l10n.albumNoPlayable)));
-      return;
+      return null;
     }
-
-    switch (value) {
-      case 'play':
-        ServiceLocator.player.playFromList(songs, startIndex: 0);
-      case 'queue':
-        // 空队列时 addToQueue 会自动开始播放（与歌曲菜单同一入口语义）。
-        await ServiceLocator.player.addToQueue(songs);
-    }
+    return songs;
   }
 }
 

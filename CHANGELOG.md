@@ -5,6 +5,27 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.7] - 2026-12-04
+
+### Added
+- Album and playlist grid cards expose their actions on the artwork on desktop.
+  Hovering a card, or tabbing into it, fades in a play button in the middle of
+  the cover and a "more" button in its bottom-right corner (160ms). Play starts
+  the whole album/playlist through the same path as the menu entry, and the
+  "more" button opens the same card menu as long-press and right-click.
+- Album cards gained a long-press menu entry, so touch users keep a way into the
+  card menu.
+
+### Changed
+- The "more" button moved out of the text block onto the cover, so grid card
+  titles now use the full card width. On touch platforms neither cover action is
+  built (matching Apple Music): long-press opens the menu and tapping the card
+  still opens the detail page.
+
+### Fixed
+- The card menu button's ink highlight is now clipped to a circle instead of a
+  square.
+
 ## [0.5.6] - 2026-12-03
 
 ### Added
