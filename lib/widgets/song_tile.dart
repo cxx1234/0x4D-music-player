@@ -5,6 +5,21 @@ import '../core/database/database.dart';
 import '../l10n/l10n.dart';
 import 'cached_album_art.dart';
 
+/// 副标题展示范围。
+///
+/// 详情页页头已经写着专辑名或歌手名时，再逐行重复只是噪声：
+/// 专辑详情传 [artistOnly]、歌手详情传 [albumOnly]。
+enum SongSubtitleMode {
+  /// 歌手 · 专辑（有则显示，缺一个就只显示另一个）。
+  artistAndAlbum,
+
+  /// 只显示歌手；该曲没有歌手时回落到专辑。
+  artistOnly,
+
+  /// 只显示专辑；该曲没有专辑时回落到歌手。
+  albumOnly,
+}
+
 /// 歌曲行组件：封面 + 标题 + 歌手/专辑 + 时长 + 播放态高亮 + 可选"更多"菜单。
 ///
 /// 供音乐库、专辑详情、歌手详情等页面复用。
@@ -30,6 +45,12 @@ class SongTile extends StatefulWidget {
 
   /// 行首序号/轨号文本；非空时显示内置的固定 36×32 居中槽位（优先于默认封面）。
   final String? leadingText;
+
+  /// 副标题展示范围，默认「歌手 · 专辑」。
+  ///
+  /// 详情页页头已重复展示其中一项时收窄，避免每行都是同一串字。
+  /// 收窄后首选字段为空会回落到另一项，副标题不会整行消失。
+  final SongSubtitleMode subtitleMode;
 
   /// 构建"更多"菜单项；为 null 时不显示菜单。
   final List<PopupMenuEntry<String>> Function(Song song)? menuBuilder;
@@ -65,6 +86,7 @@ class SongTile extends StatefulWidget {
     this.onTap,
     this.leading,
     this.leadingText,
+    this.subtitleMode = SongSubtitleMode.artistAndAlbum,
     this.menuBuilder,
     this.onMenuSelected,
     this.onSecondaryTap,
@@ -94,34 +116,50 @@ class _SongTileState extends State<SongTile> {
     widget.onSecondaryTap?.call(context, widget.song);
   }
 
-  /// 副标题：歌手 · 专辑（有则显示，自动省略）。比标题小一号、偏灰；
-  /// 当前播放时整行都使用主题色。
-  Widget _buildSubtitle(TextStyle? baseStyle, Color primaryColor) {
+  /// 副标题实际要显示的字段。
+  ///
+  /// 只含能显示的项（空串视同缺失）：两个都为空时返回空列表，行内不渲染副标题。
+  /// [SongSubtitleMode] 收窄后的回落也在这里完成；副标题存不存在（`isNotEmpty`）
+  /// 与渲染共用这一份判断，避免「算出来有副标题、实际 Row 为空」的分歧。
+  List<String> _subtitleParts() {
     final song = widget.song;
+    final artist = song.artist;
+    final album = song.album;
+    final hasArtist = artist != null && artist.isNotEmpty;
+    final hasAlbum = album != null && album.isNotEmpty;
+    switch (widget.subtitleMode) {
+      case SongSubtitleMode.artistOnly:
+        final preferred = hasArtist ? artist : album;
+        return [if (preferred != null && preferred.isNotEmpty) preferred];
+      case SongSubtitleMode.albumOnly:
+        final preferred = hasAlbum ? album : artist;
+        return [if (preferred != null && preferred.isNotEmpty) preferred];
+      case SongSubtitleMode.artistAndAlbum:
+        return [if (hasArtist) artist, if (hasAlbum) album];
+    }
+  }
+
+  /// 副标题：按 [SongSubtitleMode] 收窄后的字段，` · ` 连接、自动省略。比标题
+  /// 小一号、偏灰；当前播放时整行都使用主题色。
+  Widget _buildSubtitle(
+    List<String> parts,
+    TextStyle? baseStyle,
+    Color primaryColor,
+  ) {
     final Color? highlight = widget.isCurrentSong ? primaryColor : null;
     return Row(
       children: [
-        if (song.artist != null && song.artist!.isNotEmpty) ...[
+        for (var i = 0; i < parts.length; i++) ...[
+          if (i > 0) Text(' · ', style: baseStyle?.copyWith(color: highlight)),
           Flexible(
             child: Text(
-              song.artist!,
+              parts[i],
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: baseStyle?.copyWith(color: highlight),
             ),
           ),
-          if (song.album != null)
-            Text(' · ', style: baseStyle?.copyWith(color: highlight)),
         ],
-        if (song.album != null)
-          Flexible(
-            child: Text(
-              song.album!,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: baseStyle?.copyWith(color: highlight),
-            ),
-          ),
       ],
     );
   }
@@ -222,8 +260,8 @@ class _SongTileState extends State<SongTile> {
     // 队列），已在 itemBuilder 内按需构建；若在这里真构建一次，会为每行每次
     // 重建都跑 songMenuItems（内含 O(n) 队列查）。
     final hasMenu = menuBuilder != null;
-    final hasSubtitle =
-        (song.artist != null && song.artist!.isNotEmpty) || song.album != null;
+    // 与渲染共用同一份解析：收窄/空值回落都在 _subtitleParts 里完成。
+    final subtitleParts = _subtitleParts();
     // title 槽位会统一应用标题样式，副标题需显式回退为小一号、偏灰
     final subtitleStyle = theme.textTheme.bodySmall?.copyWith(
       color: theme.colorScheme.onSurfaceVariant,
@@ -254,7 +292,8 @@ class _SongTileState extends State<SongTile> {
               fontWeight: isCurrentSong ? FontWeight.bold : null,
             ),
           ),
-          if (hasSubtitle) _buildSubtitle(subtitleStyle, primaryColor),
+          if (subtitleParts.isNotEmpty)
+            _buildSubtitle(subtitleParts, subtitleStyle, primaryColor),
         ],
       ),
       subtitle: null,

@@ -709,6 +709,8 @@ class _ArtistDetailContentState extends State<_ArtistDetailContent>
                 song: song,
                 isCurrentSong: isCurrent,
                 isPlaying: isCurrent && player.isPlaying,
+                // 页头已写歌手名，行内只留专辑（同一歌手下逐行不同）。
+                subtitleMode: SongSubtitleMode.albumOnly,
                 onTap: () => ServiceLocator.player.playFromList(
                   _songs,
                   startIndex: index,

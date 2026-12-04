@@ -27,6 +27,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   playback path.
 
 ### Changed
+- Album and artist detail rows no longer repeat what the page header already
+  says: album rows show only the artist, artist rows only the album. Both modes
+  fall back to the other field when it is missing, so no row loses its subtitle
+  line. `SongTile` gained `subtitleMode` (`artistAndAlbum` / `artistOnly` /
+  `albumOnly`, default unchanged for the library, favorites, playlist detail and
+  queue lists).
 - The "more" button moved out of the text block onto the cover, so grid card
   titles now use the full card width. On touch platforms neither cover action is
   built (matching Apple Music): long-press opens the menu and tapping the card

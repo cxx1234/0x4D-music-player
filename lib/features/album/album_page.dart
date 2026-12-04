@@ -431,6 +431,8 @@ class _AlbumDetailContentState extends State<_AlbumDetailContent> {
                         startIndex: row.songIndex,
                       ),
                       leadingText: song.trackNumber?.toString() ?? '',
+                      // 页头已写专辑名，行内只留歌手（合辑里逐行不同）。
+                      subtitleMode: SongSubtitleMode.artistOnly,
                       menuBuilder: (song) => songMenuItems(context.l10n, song),
                       onMenuSelected: (song, value) async {
                         await handleSongMenuAction(context, song, value);
