@@ -28,10 +28,14 @@ import '../../widgets/song_tile.dart';
 import '../../widgets/toolbar_search_field.dart';
 import '../album/album_page.dart';
 import '../playlist/song_actions.dart';
+import '../shell/shell_controller.dart';
 import 'artist_view_model.dart';
 
 class ArtistsPage extends StatefulWidget {
-  const ArtistsPage({super.key});
+  /// Shell 控制器：⌘F 的「聚焦当前 tab 搜索」动作由此到达本页。
+  final ShellController? controller;
+
+  const ArtistsPage({super.key, this.controller});
 
   @override
   State<ArtistsPage> createState() => _ArtistsPageState();
@@ -44,19 +48,44 @@ class _ArtistsPageState extends State<ArtistsPage> {
   final _artistFilterCache = QueryFilterCache<Artist>();
   final _scrollController = ScrollController();
 
+  /// 搜索框句柄：⌘F 已在搜索态时要重新聚焦并全选。
+  final _searchKey = GlobalKey<ToolbarSearchFieldState>();
+  StreamSubscription<ShellAction>? _actionSub;
+
   @override
   void initState() {
     super.initState();
     _viewModel.addListener(_onChanged);
     _viewModel.start();
+    _actionSub = widget.controller?.actions.listen(_onShellAction);
   }
 
   @override
   void dispose() {
+    _actionSub?.cancel();
     _scrollController.dispose();
     _viewModel.removeListener(_onChanged);
     _viewModel.dispose();
     super.dispose();
+  }
+
+  /// ⌘F：动作是广播，只有当前 tab 响应（否则切到别的 tab 也会被点亮搜索）。
+  void _onShellAction(ShellAction action) {
+    if (action != ShellAction.focusSearch) return;
+    if (widget.controller?.tab.value == NavigationItem.artists) _focusSearch();
+  }
+
+  /// 打开搜索；已打开则聚焦并全选。
+  void _focusSearch() {
+    if (_searchActive) {
+      _searchKey.currentState?.focusAndSelectAll();
+      return;
+    }
+    setState(() => _searchActive = true);
+    // 新挂载的搜索框要等这一帧布局完才拿得到 State。
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => _searchKey.currentState?.focusAndSelectAll(),
+    );
   }
 
   void _onChanged() {
@@ -111,6 +140,7 @@ class _ArtistsPageState extends State<ArtistsPage> {
       actions: _searchActive
           ? [
               ToolbarSearchField(
+                key: _searchKey,
                 hintText: context.l10n.artistSearchHint,
                 onChanged: (v) => setState(() => _query = v),
                 onClose: _exitSearch,
@@ -152,8 +182,8 @@ class _ArtistsPageState extends State<ArtistsPage> {
   }
 
   Widget _buildList(List<Artist> artists) {
-    // 局部订阅密度：本页在 Shell 里是 `const ArtistsPage()`，父级重建传下来的
-    // 还是同一个 widget 对象，被 Element 短路后本页根本不会 build（Pitfalls C21）。
+    // 局部订阅密度：本页在 Shell 里是缓存的同一个 widget 实例，父级重建传下来的
+    // 还是同一个对象，被 Element 短路后本页根本不会 build（Pitfalls C21）。
     return ListDensityBuilder(
       builder: (context, density) => _buildArtistListView(artists, density),
     );

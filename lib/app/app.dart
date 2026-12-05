@@ -9,6 +9,8 @@ import 'theme.dart';
 import '../core/models/accent_color.dart';
 import '../core/navigation/back_navigation.dart';
 import '../core/navigation/route_observer.dart';
+import '../core/navigation/search_shortcut.dart';
+import '../core/navigation/tab_shortcut.dart';
 import '../core/services/player_service.dart';
 import '../core/services/service_locator.dart';
 import '../core/services/sleep_timer_service.dart';
@@ -66,6 +68,13 @@ class _AppState extends State<App>
     // 返回（鼠标后退侧键 / ⌘[ / 浏览器后退键）。与 Esc 一样用 late handler，
     // 不抢输入控件与弹层。
     FocusManager.instance.addLateKeyEventHandler(_backNavigation.handleKey);
+    // ⌘F：聚焦当前 tab 的搜索框。同样用 late handler，让对话框 / 弹层菜单 /
+    // 文本输入先处理；非 macOS 走 Ctrl+F。
+    FocusManager.instance.addLateKeyEventHandler(_handleSearchKey);
+    // ⌘1…⌘5：切 tab（macOS 原生「前往」菜单之外的第二条路）。
+    FocusManager.instance.addLateKeyEventHandler(_handleTabKey);
+    // ⌘0：打开「正在播放」。
+    FocusManager.instance.addLateKeyEventHandler(_handleNowPlayingKey);
     _initializeServices();
   }
 
@@ -75,6 +84,96 @@ class _AppState extends State<App>
   /// 层 —— 会先被关掉，符合「一层一层退」。已经回到主界面（Shell）时什么都不做，
   /// 不切 tab、不退出应用。
   void _goBack() => popTopRoute(_navKey.currentState);
+
+  /// ⌘F（macOS）/ Ctrl+F：聚焦当前 tab 的搜索框。
+  KeyEventResult _handleSearchKey(KeyEvent event) {
+    if (!isSearchShortcut(event)) return KeyEventResult.ignored;
+    _focusCurrentTabSearch();
+    return KeyEventResult.handled;
+  }
+
+  /// 只在 Shell 位于栈顶时生效：详情页 / 播放页 / 对话框 / 弹出菜单 /
+  /// BottomSheet 都是路由，`canPop()` 为真时静默忽略。设置页没有搜索框，
+  /// 广播过去也没人响应（各页自己比对 `tab.value`）。
+  void _focusCurrentTabSearch() {
+    final nav = _navKey.currentState;
+    if (!shouldHandleSearchShortcut(nav)) return;
+    _shellController.request(
+      _shellController.tab.value,
+      action: ShellAction.focusSearch,
+    );
+  }
+
+  /// ⌘1…⌘5 / Ctrl+1…5：切到第 N 个 tab。
+  ///
+  /// 越界（未来 tab 变少或按了 ⌘6…⌘9）也吞掉，别把按键漏给引擎。
+  KeyEventResult _handleTabKey(KeyEvent event) {
+    final index = tabIndexFromKeyEvent(event);
+    if (index == null) return KeyEventResult.ignored;
+    _switchTabByIndex(index);
+    return KeyEventResult.handled;
+  }
+
+  /// 原生「前往」菜单（⌘1…⌘5）与 Dart late handler 共用这一个入口。
+  void _switchTabByIndex(int index) {
+    final items = NavigationItem.values;
+    if (index < 0 || index >= items.length) return;
+    unawaited(_switchTab(items[index]));
+  }
+
+  /// ⌘0 / Ctrl+0：打开「正在播放」。
+  ///
+  /// 复用 [_openPlayer]：它已经内置「播放页已开 / 两段式交接中」的守卫，并带展开
+  /// 动画，与点迷你底栏完全同一条路。
+  KeyEventResult _handleNowPlayingKey(KeyEvent event) {
+    if (!isNowPlayingShortcut(event)) return KeyEventResult.ignored;
+    unawaited(_openPlayer());
+    return KeyEventResult.handled;
+  }
+
+  /// 切 tab：详情页 / 对话框先退回主界面；播放页走收回动画（不瞬移）。
+  Future<void> _switchTab(NavigationItem item) async {
+    if (_leavingPlayer) return;
+    final nav = _navKey.currentState;
+    if (nav == null) return;
+
+    // 先切 tab：播放页收回 / 详情页退回时露出来的就是目标 tab。
+    _shellController.tab.value = item;
+
+    if (!_showBar.value) {
+      // 播放页盖住了 Shell：走收回动画，别让卡片瞬间消失。
+      setState(() => _leavingPlayer = true);
+      try {
+        await _retractPlayer();
+        if (!mounted) return;
+      } finally {
+        if (mounted) {
+          setState(() => _leavingPlayer = false);
+        } else {
+          _leavingPlayer = false;
+        }
+        _playerRetracted = null;
+      }
+    } else if (nav.canPop()) {
+      // 详情页 / 对话框 / 弹层菜单都挂在同一条 Navigator 上：一并退回 Shell。
+      nav.popUntil((route) => route.isFirst);
+    }
+  }
+
+  /// 把「正在播放」页收回去（反向动画），等它彻底销毁再返回。
+  ///
+  /// 调用方负责置位 / 复位 [_leavingPlayer]（收回期间挡住点击）。
+  Future<void> _retractPlayer() async {
+    final nav = _navKey.currentState;
+    if (nav == null) return;
+    final retracted = _playerRetracted = Completer<void>();
+    nav.pop();
+    // 兜底超时：万一反向动画被打断、路由没被销毁，也别把导航卡死。
+    await retracted.future.timeout(
+      AppRouter.transitionDuration + const Duration(milliseconds: 200),
+      onTimeout: () {},
+    );
+  }
 
   /// 推进度归零（路由销毁后调用，含 `pushAndRemoveUntil` 这种不走动画的替换），
   /// 并唤醒等它收完的 [_openFromPlayer]。
@@ -143,6 +242,16 @@ class _AppState extends State<App>
           NavigationItem.playlists,
           action: ShellAction.exportPlaylist,
         );
+        // 编辑 ›「查找…」(⌘F)：聚焦当前 tab 的搜索框。
+        menu.find = _focusCurrentTabSearch;
+        // 显示 › 五个 tab（⌘1…⌘5）。
+        menu.switchTab = _switchTabByIndex;
+        menu.setActiveTab(_shellController.tab.value.name);
+        _shellController.tab.addListener(_onTabChangedForMenu);
+        // 前往 ›「正在播放」(⌘0)。
+        menu.openNowPlaying = () => unawaited(_openPlayer());
+        // 前往 ›「返回」(⌘[)。
+        menu.goBack = _goBack;
       }
       // 点击切歌通知横幅 → 打开「正在播放」页（core 不反向依赖 features，
       // 回调由此注入，与上述 MenuService 的注入方式一致）。
@@ -163,6 +272,19 @@ class _AppState extends State<App>
     _initializeServices();
   }
 
+  /// 路由栈能不能退 → 原生「前往 › 返回」是否可点（仅 macOS 有菜单服务）。
+  void _onCanGoBackChanged(bool canGoBack) {
+    if (!ServiceLocator.isReady) return;
+    if (defaultTargetPlatform != TargetPlatform.macOS) return;
+    ServiceLocator.menu.setCanGoBack(canGoBack);
+  }
+
+  /// Shell tab 变化 → 原生「前往」菜单打勾（仅 macOS 有菜单服务）。
+  void _onTabChangedForMenu() {
+    if (!ServiceLocator.isReady) return;
+    ServiceLocator.menu.setActiveTab(_shellController.tab.value.name);
+  }
+
   /// 界面语言切换：歌词翻译副行是否显示取决于界面语言，需要重新解析。
   void _onLocaleChanged() {
     if (!ServiceLocator.isReady) return;
@@ -176,11 +298,15 @@ class _AppState extends State<App>
     if (ServiceLocator.isReady) {
       ServiceLocator.settings.localeNotifier.removeListener(_onLocaleChanged);
     }
+    _shellController.tab.removeListener(_onTabChangedForMenu);
     WidgetsBinding.instance.removeObserver(this);
     FocusManager.instance.removeLateKeyEventHandler(
       handleKeyboardFocusKeyEvent,
     );
     FocusManager.instance.removeLateKeyEventHandler(_backNavigation.handleKey);
+    FocusManager.instance.removeLateKeyEventHandler(_handleSearchKey);
+    FocusManager.instance.removeLateKeyEventHandler(_handleTabKey);
+    FocusManager.instance.removeLateKeyEventHandler(_handleNowPlayingKey);
     // 有等待中的"离开播放页"流程时先放行，别让它挂着超时。
     final retracted = _playerRetracted;
     if (retracted != null && !retracted.isCompleted) retracted.complete();
@@ -302,13 +428,7 @@ class _AppState extends State<App>
     setState(() => _leavingPlayer = true);
     try {
       if (!_showBar.value) {
-        final retracted = _playerRetracted = Completer<void>();
-        nav.pop();
-        // 兜底超时：万一反向动画被打断、路由没被销毁，也别把导航卡死。
-        await retracted.future.timeout(
-          AppRouter.transitionDuration + const Duration(milliseconds: 200),
-          onTimeout: () {},
-        );
+        await _retractPlayer();
         if (!mounted) return;
       }
       // ② 推入目标页。若栈顶还不是 shell（例如播放页是从某个详情页点开的），用
@@ -407,6 +527,8 @@ class _AppState extends State<App>
           navigatorKey: _navKey,
           navigatorObservers: [
             NowPlayingBarVisibilityObserver(_showBar),
+            // 「前往 › 返回」的置灰状态：路由栈每变一次推一次。
+            CanGoBackObserver(_onCanGoBackChanged),
             routeObserver,
           ],
           debugShowCheckedModeBanner: false,

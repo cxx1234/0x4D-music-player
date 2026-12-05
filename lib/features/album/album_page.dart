@@ -24,6 +24,7 @@ import '../../widgets/search_empty_state.dart';
 import '../../widgets/song_tile.dart';
 import '../../widgets/toolbar_search_field.dart';
 import '../playlist/song_actions.dart';
+import '../shell/shell_controller.dart';
 import 'album_view_model.dart';
 
 /// 专辑副标题：优先显示 albumArtist；无则显示「多位歌手」。
@@ -33,7 +34,10 @@ String _albumSubtitle(AppLocalizations l10n, Album album) {
 }
 
 class AlbumsPage extends StatefulWidget {
-  const AlbumsPage({super.key});
+  /// Shell 控制器：⌘F 的「聚焦当前 tab 搜索」动作由此到达本页。
+  final ShellController? controller;
+
+  const AlbumsPage({super.key, this.controller});
 
   @override
   State<AlbumsPage> createState() => _AlbumsPageState();
@@ -45,18 +49,43 @@ class _AlbumsPageState extends State<AlbumsPage> {
   String _query = '';
   final _albumFilterCache = QueryFilterCache<Album>();
 
+  /// 搜索框句柄：⌘F 已在搜索态时要重新聚焦并全选。
+  final _searchKey = GlobalKey<ToolbarSearchFieldState>();
+  StreamSubscription<ShellAction>? _actionSub;
+
   @override
   void initState() {
     super.initState();
     _viewModel.addListener(_onChanged);
     _viewModel.start();
+    _actionSub = widget.controller?.actions.listen(_onShellAction);
   }
 
   @override
   void dispose() {
+    _actionSub?.cancel();
     _viewModel.removeListener(_onChanged);
     _viewModel.dispose();
     super.dispose();
+  }
+
+  /// ⌘F：动作是广播，只有当前 tab 响应（否则切到别的 tab 也会被点亮搜索）。
+  void _onShellAction(ShellAction action) {
+    if (action != ShellAction.focusSearch) return;
+    if (widget.controller?.tab.value == NavigationItem.albums) _focusSearch();
+  }
+
+  /// 打开搜索；已打开则聚焦并全选。
+  void _focusSearch() {
+    if (_searchActive) {
+      _searchKey.currentState?.focusAndSelectAll();
+      return;
+    }
+    setState(() => _searchActive = true);
+    // 新挂载的搜索框要等这一帧布局完才拿得到 State。
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => _searchKey.currentState?.focusAndSelectAll(),
+    );
   }
 
   void _onChanged() {
@@ -117,6 +146,7 @@ class _AlbumsPageState extends State<AlbumsPage> {
       actions: _searchActive
           ? [
               ToolbarSearchField(
+                key: _searchKey,
                 hintText: context.l10n.albumSearchHint,
                 onChanged: (v) => setState(() => _query = v),
                 onClose: _exitSearch,

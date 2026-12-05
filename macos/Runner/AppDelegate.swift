@@ -17,7 +17,14 @@ class AppDelegate: FlutterAppDelegate {
     var hasKeyboardFocus = false
     var sleepTimerMode = "off"  // "off" | "duration" | "endOfTrack" | "endOfQueue"
     var sleepTimerMinutes = 0  // duration 模式下当初设定的分钟数（勾选预设项用）
+    // 当前 tab（Dart `NavigationItem.name`），「前往」菜单据此打勾。
+    var activeTab = "library"
+    // 路由栈还能不能退（「前往 › 返回」是否可点）。
+    var canGoBack = false
   }
+
+  /// 与 Dart `NavigationItem.values` 的顺序一一对应（⌘1…⌘5）。
+  private static let tabOrder = ["library", "albums", "artists", "playlists", "settings"]
 
   private var menuState = MenuState()
   private var menuChannel: FlutterMethodChannel?
@@ -107,6 +114,8 @@ class AppDelegate: FlutterAppDelegate {
     menuState.hasKeyboardFocus = (args["hasKeyboardFocus"] as? Bool) ?? false
     menuState.sleepTimerMode = (args["sleepTimerMode"] as? String) ?? "off"
     menuState.sleepTimerMinutes = (args["sleepTimerMinutes"] as? NSNumber)?.intValue ?? 0
+    menuState.activeTab = (args["activeTab"] as? String) ?? "library"
+    menuState.canGoBack = (args["canGoBack"] as? Bool) ?? false
     // 主动刷新所有菜单项（使能/标题/勾选随播放态即时同步）。
     refreshAllMenuItems()
   }
@@ -187,6 +196,20 @@ class AppDelegate: FlutterAppDelegate {
   @objc private func importFolderTapped(_ sender: Any?) { sendMenuAction("importFolder") }
   @objc private func importPlaylistTapped(_ sender: Any?) { sendMenuAction("importPlaylist") }
   @objc private func exportPlaylistTapped(_ sender: Any?) { sendMenuAction("exportPlaylist") }
+  /// 编辑 ›「查找…」(⌘F)：聚焦当前 tab 的搜索框（Dart 侧决定是否响应）。
+  @objc private func findTapped(_ sender: Any?) { sendMenuAction("find") }
+
+  /// 前往 ›「返回」(⌘[)：弹掉最上层路由（对话框 / 弹层也算一层）。
+  @objc private func backTapped(_ sender: Any?) { sendMenuAction("back") }
+
+  /// 前往 ›「正在播放」(⌘0)：打开播放页（已打开时 Dart 侧自动忽略）。
+  @objc private func openNowPlayingTapped(_ sender: Any?) { sendMenuAction("openPlayer") }
+
+  /// 前往 › 五个 tab（⌘1…⌘5）：tag = NavigationItem 序号，切页与后退逻辑在 Dart。
+  @objc private func switchTabTapped(_ sender: Any?) {
+    guard let menuItem = sender as? NSMenuItem else { return }
+    sendMenuAction("switchTab", value: menuItem.tag)
+  }
 
   /// 帮助 ›「关于本软件」：打开应用内的关于页（版本 / 开源许可 / 仓库链接）。
   /// 系统标准的「关于 %@」面板仍在 App 菜单里，两者并存。
@@ -233,6 +256,15 @@ class AppDelegate: FlutterAppDelegate {
       menuItem.state =
         (menuState.repeatMode == "all" && menuState.isShuffled) ? .on : .off
       return menuState.hasTrack
+    case #selector(backTapped(_:)):
+      // 没有可退的路由时置灰（Finder 同款行为）。
+      return menuState.canGoBack
+    case #selector(switchTabTapped(_:)):
+      // 当前 tab 打勾（顺序与 Dart NavigationItem.values 一致）。
+      menuItem.state = Self.tabOrder.firstIndex(of: menuState.activeTab) == menuItem.tag
+        ? .on
+        : .off
+      return true
     case #selector(sleepTimerTapped(_:)):
       // 「取消定时」只在有定时时可点；其余项要求有曲目（没歌时设定无意义）。
       if let value = menuItem.representedObject as? String {
@@ -288,6 +320,7 @@ class AppDelegate: FlutterAppDelegate {
     mainMenu.addItem(appMenuItem())
     mainMenu.addItem(fileMenuItem())
     mainMenu.addItem(editMenuItem())
+    mainMenu.addItem(goMenuItem())
     mainMenu.addItem(windowMenuItem())
     mainMenu.addItem(playbackMenuItem())
     mainMenu.addItem(helpMenuItem())
@@ -645,6 +678,69 @@ class AppDelegate: FlutterAppDelegate {
       action: #selector(NSText.selectAll(_:)),
       keyEquivalent: "a"
     )
+
+    // 查找：⌘F 聚焦当前页面的搜索框（是否响应由 Dart 侧决定 —— 设置页 / 详情页
+    // / 播放页会静默忽略）。target = self，经菜单通道转给 Dart。
+    menu.addItem(.separator())
+    let find = NSMenuItem(
+      title: NSLocalizedString("menu.find", comment: "Find"),
+      action: #selector(findTapped(_:)),
+      keyEquivalent: "f"
+    )
+    find.target = self
+    menu.addItem(find)
+
+    item.submenu = menu
+    return item
+  }
+
+  /// 「前往」菜单：返回（⌘[）→ 正在播放（⌘0）→ 五个 tab（⌘1…⌘5，当前 tab 打勾）。
+  ///
+  /// ⌘0 与 ⌘1…⌘5 是同一族（「0 号页面 = 正在播放」），所以放在一起；
+  /// tab 的顺序与 Dart `NavigationItem.values` 一一对应 —— 那边增删 tab 时这里要同步。
+  private func goMenuItem() -> NSMenuItem {
+    let title = NSLocalizedString("menu.go", comment: "Go")
+    let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+    let menu = NSMenu(title: title)
+
+    // 返回（⌘[）：与 Finder「前往 › 返回」同一位置。不可退时由 Dart 推送
+    // canGoBack 置灰。
+    let back = NSMenuItem(
+      title: NSLocalizedString("menu.back", comment: "Back"),
+      action: #selector(backTapped(_:)),
+      keyEquivalent: "["
+    )
+    back.target = self
+    menu.addItem(back)
+    menu.addItem(.separator())
+
+    // 「正在播放」页入口（⌘0）：与点迷你底栏同一条路，Dart 侧带展开动画。
+    let nowPlaying = NSMenuItem(
+      title: NSLocalizedString("menu.nowPlaying", comment: "Now Playing"),
+      action: #selector(openNowPlayingTapped(_:)),
+      keyEquivalent: "0"
+    )
+    nowPlaying.target = self
+    menu.addItem(nowPlaying)
+    menu.addItem(.separator())
+
+    let tabs: [(key: String, tag: Int)] = [
+      ("menu.navLibrary", 0),
+      ("menu.navAlbums", 1),
+      ("menu.navArtists", 2),
+      ("menu.navPlaylists", 3),
+      ("menu.navSettings", 4),
+    ]
+    for tab in tabs {
+      let entry = NSMenuItem(
+        title: NSLocalizedString(tab.key, comment: "Tab"),
+        action: #selector(switchTabTapped(_:)),
+        keyEquivalent: "\(tab.tag + 1)"
+      )
+      entry.tag = tab.tag
+      entry.target = self
+      menu.addItem(entry)
+    }
 
     item.submenu = menu
     return item

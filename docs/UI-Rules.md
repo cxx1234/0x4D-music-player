@@ -396,6 +396,11 @@
   0x08）/ 硬件浏览器后退键 / ⌘`[` —— 统一走
   `lib/core/navigation/back_navigation.dart` 的 `BackNavigationHandler`
   （根 `Listener` + `addLateKeyEventHandler`，和 Esc 同一个理由：不抢输入控件）。
+- **菜单入口**（2026-12-05）：macOS「前往 › 返回」⌘`[`，与 Finder 的 Go › Back
+  同一位置与语义。**不可退时置灰** —— `CanGoBackObserver`（`route_observer.dart`）
+  在每次 push / pop / 弹层变化时把 `navigator.canPop()` 推给 `MenuService`
+  （`setCanGoBack` → 同一个 `updateMenuState` 通道）。有菜单项后 ⌘`[` 由原生先吃掉，
+  `BackNavigationHandler` 自动降级为非 macOS / 通道缺失时的兜底。
 - **行为**：`popTopRoute` —— 弹掉最上层路由。对话框 / 右键菜单 / BottomSheet 也在
   同一条 Navigator 上，所以它们同样算“一层”，会先被关掉。回到 Shell 时**什么都不做**
   （不切 tab、不退出应用）。
@@ -409,6 +414,73 @@
 - ⚠️ **不认 ⌘← / ⌘→**：macOS 菜单里它们是上一首 / 下一首。
 - 回归测试：`test/back_navigation_test.dart`（5 例：三种按键判定、侧键弹一层、
   ⌘`[` 弹一层、主键点击不算、在主界面时无动作）。
+
+### 10.2 ⌘F 聚焦当前 tab 的搜索（2026-12-05）
+
+- **入口**：⌘F（macOS）/ Ctrl+F（其他平台），以及 macOS 菜单「编辑 › 查找…」。
+  判定在 `lib/core/navigation/search_shortcut.dart`（`isSearchShortcut`），
+  由 `app.dart` 注册为 **late** key handler —— 与 Esc / 返回同一套理由：页面级
+  `Shortcuts` 在焦点停在路由 `FocusScopeNode` 上时收不到键。
+- **只在 Shell 在栈顶时生效**：`shouldHandleSearchShortcut(nav)` 就是
+  `!nav.canPop()`。详情页 / 播放页 / 对话框 / 弹出菜单 / BottomSheet 都算一层，
+  一律静默忽略（那些页面没有搜索框）。
+- **分发**：`ShellAction.focusSearch` 经 `ShellController.request` 广播。广播会到
+  达**所有**保活页面，各页必须自己比对 `controller.tab.value` 后才响应，否则切到
+  别的 tab 也会被点亮搜索。响应范围：音乐库 / 专辑 / 歌手 / 播放列表；设置页无搜索框。
+- **已在搜索态再按 ⌘F**：聚焦并**全选**已有查询（macOS 惯例），不退出搜索。
+  实现是 `ToolbarSearchFieldState.focusAndSelectAll()`，页面用
+  `GlobalKey<ToolbarSearchFieldState>` 调用。折叠动画途中按 ⌘F 会复位 `_closing`，
+  搜索框不会被撤掉。
+- **原生菜单**：`AppDelegate.editMenuItem()` 的「查找…」项 `target = self` →
+  `menuAction("find")` → `MenuService.find` → 同一个分发函数。有菜单项时它会先吃掉
+  ⌘F，Dart late handler 自动成为非 macOS / 通道缺失时的兜底，两者不重复触发。
+- ⚠️ 专辑 / 歌手页的 widget 在 `ShellPage` 里被**缓存成同一个实例**（`late final`），
+  这样传 controller 不会破坏 `Pitfalls.md` C21 的 identical-widget 短路。音乐库页的
+  `isInitialized` 会变，不能这样缓存。
+- 回归测试：`test/search_shortcut_test.dart`（组合键判定、⌘F 只计数一次、栈顶守卫）、
+  `test/toolbar_search_field_test.dart`（聚焦 + 全选、折叠途中复用不关闭）。
+
+### 10.3 ⌘1…⌘5 切换 tab（2026-12-05）
+
+- **入口**：⌘1…⌘5（macOS）/ Ctrl+1…5（其他平台），以及 macOS「前往」菜单的五个项。
+  判定在 `lib/core/navigation/tab_shortcut.dart`（`tabIndexFromKeyEvent`），与 ⌘F
+  同一个 late handler 机制。只认主键盘数字行、只认不带 Shift/Alt 的组合；⌘6…⌘9
+  与小键盘数字不匹配（不吞键）。
+- **菜单名为什么是「前往」**：`View` 的官方译名是「显示」，但本项目这些项是**位置
+  跳转**（进某个分区 / 播放页），更接近 Finder 的「前往」；`goMenuItem()` 放在
+  「编辑」之后、「窗口」之前。要改回 View 只需改 `menu.go` 的文案与函数名。
+  菜单内容：返回（⌘`[`）→ 分隔线 → 正在播放（⌘0）→ 分隔线 → 音乐库…设置
+  （⌘1…⌘5）。
+- **顺序**：序号 = `NavigationItem.values` 的下标（音乐库/专辑/歌手/播放列表/设置）。
+  Dart 侧自动跟随枚举；**原生「前往」菜单的项与 `AppDelegate.tabOrder` 要手动同步**，
+  与睡眠定时预设同样的「两处各一份」问题。
+- **三条跳转路径**（`app.dart` 的 `_switchTab`）：
+  0. **先**写 `tab.value`（再处理路由）—— 播放页收回 / 详情页退回时露出来的就是
+     目标 tab；
+  1. 播放页开着（`!_showBar.value`）→ 走 `_retractPlayer()`（从 `_openFromPlayer`
+     提取的收回段，反向动画 + 超时兜底），不瞬移；
+  2. 详情页 / 对话框 / 弹层菜单（`nav.canPop()`）→ `popUntil(isFirst)` 退回 Shell；
+  3. 已在 Shell → 什么都不用做（第 0 步已切完）。
+- **菜单打勾**：`MenuService.setActiveTab(NavigationItem.name)` 随 `ShellController.tab`
+  变化推送，`applyMenuItemState` 按 `tag` 对 `tabOrder` 比对打勾。它在同一个去重快照里
+  （`activeTab` 字段），不会让播放进度 tick 多推通道。
+- ⚠️ 与原生的双路径：有菜单项时原生先吃掉按键（菜单会闪），Dart late handler 只是
+  非 macOS / 通道缺失时的兜底，不会双触发。
+- 回归测试：`test/tab_shortcut_test.dart`（数字映射、修饰键过滤、⌘6…⌘9/小键盘不吞、
+  ⌘0 与切 tab 互不干扰、枚举顺序与原生菜单一致）。
+
+### 10.4 ⌘0 打开「正在播放」（2026-12-05）
+
+- **入口**：⌘0（macOS）/ Ctrl+0（其他平台），以及「前往」菜单第一项「正在播放」
+  （分隔线之上，与 ⌘1…⌘5 同一族 —— 「0 号页面」；「播放」菜单只留播放控制）。
+  判定是 `tab_shortcut.dart` 的 `isNowPlayingShortcut`（与 ⌘1…⌘5 共用同一套
+  「平台修饰键 + 数字行、拒绝 Shift/Alt」规则）。
+- **行为**：直接调 `_openPlayer()` —— 与点迷你底栏完全同一条路（含展开动画、底栏
+  先淡出、播放页已开时自动 no-op）。从详情页按也正常打开；对话框/弹层开着时会
+  盖在上面，收回后弹层还在。
+- **为什么选 ⌘0**：与 ⌘1…⌘5 同一族（「0 号页面 = 正在播放」），无系统/文本编辑冲突；
+  ⌘P 会与通用的「打印」约定打架。
+- 回归测试：`test/tab_shortcut_test.dart`（⌘0 命中、⇧⌘0 不命中、与切 tab 互不干扰）。
 
 ## 11. 容器变换菜单（2026-10-01）
 

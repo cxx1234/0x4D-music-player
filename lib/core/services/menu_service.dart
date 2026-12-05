@@ -50,6 +50,39 @@ class MenuService {
   /// 菜单「导出播放列表…」动作回调（由 App 注入：切到播放列表 tab）。
   void Function()? openExportPlaylist;
 
+  /// 菜单「编辑 › 查找…」(⌘F)：聚焦当前 tab 的搜索框（由 App 注入）。
+  void Function()? find;
+
+  /// 菜单「显示 › <tab>」(⌘1…⌘5)：切到第 N 个 tab（由 App 注入）。
+  void Function(int index)? switchTab;
+
+  /// 菜单「前往 › 正在播放」(⌘0)：打开播放页（由 App 注入）。
+  void Function()? openNowPlaying;
+
+  /// 菜单「前往 › 返回」(⌘[)：弹掉最上层路由（由 App 注入）。
+  void Function()? goBack;
+
+  /// 当前 tab（`NavigationItem.name`），原生菜单据此打勾。
+  ///
+  /// 只在值变化时推通道；与播放态共用同一份去重快照。
+  String _activeTab = 'library';
+
+  /// 更新当前 tab 并推送原生菜单（App 监听 `ShellController.tab` 调用）。
+  void setActiveTab(String tab) {
+    if (_activeTab == tab) return;
+    _activeTab = tab;
+    _push();
+  }
+
+  /// 现在的路由栈还能不能退（「前往 › 返回」是否可点）。
+  bool _canGoBack = false;
+
+  void setCanGoBack(bool canGoBack) {
+    if (_canGoBack == canGoBack) return;
+    _canGoBack = canGoBack;
+    _push();
+  }
+
   /// 上次推送的状态快照（去重：播放进度每 ~200ms notify，不能每次都推通道）。
   ({
     bool hasTrack,
@@ -60,6 +93,8 @@ class MenuService {
     bool hasKeyboardFocus,
     String sleepTimerMode,
     int sleepTimerMinutes,
+    String activeTab,
+    bool canGoBack,
   })?
   _lastPushed;
 
@@ -129,6 +164,15 @@ class MenuService {
         openImportPlaylist?.call();
       case 'exportPlaylist':
         openExportPlaylist?.call();
+      case 'find':
+        find?.call();
+      case 'switchTab':
+        final index = args['value'];
+        if (index is num) switchTab?.call(index.toInt());
+      case 'openPlayer':
+        openNowPlaying?.call();
+      case 'back':
+        goBack?.call();
     }
     return null;
   }
@@ -191,6 +235,8 @@ class MenuService {
       hasKeyboardFocus: _hasKeyboardFocus,
       sleepTimerMode: timerState?.mode.name ?? 'off',
       sleepTimerMinutes: timerState?.requested?.inMinutes ?? 0,
+      activeTab: _activeTab,
+      canGoBack: _canGoBack,
     );
     final last = _lastPushed;
     if (last != null &&
@@ -201,7 +247,9 @@ class MenuService {
         last.isTextEditing == state.isTextEditing &&
         last.hasKeyboardFocus == state.hasKeyboardFocus &&
         last.sleepTimerMode == state.sleepTimerMode &&
-        last.sleepTimerMinutes == state.sleepTimerMinutes) {
+        last.sleepTimerMinutes == state.sleepTimerMinutes &&
+        last.activeTab == state.activeTab &&
+        last.canGoBack == state.canGoBack) {
       return;
     }
     _lastPushed = state;
@@ -216,6 +264,8 @@ class MenuService {
             'hasKeyboardFocus': state.hasKeyboardFocus,
             'sleepTimerMode': state.sleepTimerMode,
             'sleepTimerMinutes': state.sleepTimerMinutes,
+            'activeTab': state.activeTab,
+            'canGoBack': state.canGoBack,
           })
           .catchError((Object e) {
             // 通道未就绪 / 调用失败：清掉快照让下次推送重试。否则这次丢掉的

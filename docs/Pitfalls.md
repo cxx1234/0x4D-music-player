@@ -575,6 +575,24 @@
   是就局部订阅（推荐），而不是靠整树重建；`_pageFor` 里的 const 也**不要**为了
   这个去删 —— 下一个人加回来就又坏一次。
 
+### C22. 2026-12-05 菜单项键等价「功能生效但不闪菜单栏」
+
+- **症状**：⌘F / ⌘1…⌘5 / ⌘0 / ⌘[ 全部生效，但菜单栏不会像 ⌘N / ⌘O 那样闪一下；
+  中文输入法激活时，**只有**走菜单的这些键仍然可用，Dart 侧的 `⌘[` 曾直接失效。
+- **根因**：Flutter macOS 引擎在 `NSApplication.sendEvent` 之前就把带 Command 的
+  按键喂给了自己的键盘分发（⌘. 更极端，直接被当 Escape）。菜单系统仍然能匹配并
+  触发 action，但「高亮闪一下」这一步属于菜单匹配路径的副作用，被跳过。
+  反过来，输入法组合输入时引擎这条路会吞掉按键，**菜单匹配发生在输入法之前**，
+  所以走菜单的键不受影响。
+- **取舍**：本轮选「功能优先」—— 全部放进菜单，接受不闪；Dart late handler 只作
+  非 macOS / 通道缺失的兜底（不会双触发：菜单消费后引擎收不到）。
+- **真要闪**：照 `AppDelegate.installKeyShortcutMonitor` 里 ⌘. 的做法，用
+  `NSEvent.addLocalMonitorForEvents(matching: .keyDown)` 按 keyCode 截住
+  （`[`=33、`F`=3、`0`=29、`1…5`=18…23），先 `NSApp.mainMenu?.performKeyEquivalent`
+  让菜单走标准匹配，失败再回退 `sendMenuAction`。
+- **护栏**：`docs/UI-Rules.md` §10.2–§10.4；`search_shortcut.dart` /
+  `tab_shortcut.dart` / `back_navigation.dart` 的头注释。
+
 ## D. 领域事故索引（细节留在原文档）
 
 | 症状 | 出处 |
@@ -599,6 +617,7 @@
 | Windows C++/WinRT 缺 `winrt` 头时改走 cppwinrt / audio_service | `TODO.md` §3 |
 | 冷启动窗口偶尔变成 640×520（最小尺寸），但代码写的是 800×600 | 本册 B10 |
 | 关窗后退出再启动，窗口尺寸被重置成 800×600（foobar2000 / Apple Music 不会） | 本册 B10 |
+| 菜单快捷键功能的生效但不闪；输入法下 Dart 侧快捷键失效 | 本册 C22 |
 
 **本册与代码注释的分工**：本册给的是排查路径与实证结论；改动点旁边那 1~2 行关键注释
 仍要写（改代码的人看的是代码，不是文档）。

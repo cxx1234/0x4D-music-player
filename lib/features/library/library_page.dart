@@ -52,6 +52,9 @@ class _LibraryPageState extends State<LibraryPage> {
   String _query = '';
   final _songFilterCache = QueryFilterCache<Song>();
   final _songScrollController = ScrollController();
+
+  /// 搜索框句柄：⌘F 已在搜索态时要重新聚焦并全选。
+  final _searchKey = GlobalKey<ToolbarSearchFieldState>();
   StreamSubscription<ShellAction>? _actionSub;
 
   @override
@@ -63,13 +66,37 @@ class _LibraryPageState extends State<LibraryPage> {
     _actionSub = widget.controller?.actions.listen(_onShellAction);
   }
 
-  /// Shell 动作：导入文件夹 / 强制刷新（设置页触发后切回本页执行）。
+  /// Shell 动作：导入文件夹 / 强制刷新（设置页触发后切回本页执行）/ ⌘F 搜索。
   void _onShellAction(ShellAction action) {
-    if (action == ShellAction.importFolder) {
-      _pickFolder();
-    } else if (action == ShellAction.forceRescan) {
-      unawaited(_forceRescan());
+    switch (action) {
+      case ShellAction.importFolder:
+        _pickFolder();
+      case ShellAction.forceRescan:
+        unawaited(_forceRescan());
+      case ShellAction.focusSearch:
+        // 动作是广播，只有当前 tab 响应。
+        if (widget.controller?.tab.value == NavigationItem.library) {
+          _focusSearch();
+        }
+      case ShellAction.newPlaylist:
+      case ShellAction.importPlaylist:
+      case ShellAction.exportPlaylist:
+      case ShellAction.openAbout:
+        break; // 属于其他页面。
     }
+  }
+
+  /// 打开搜索；已打开则聚焦并全选。
+  void _focusSearch() {
+    if (_searchActive) {
+      _searchKey.currentState?.focusAndSelectAll();
+      return;
+    }
+    setState(() => _searchActive = true);
+    // 新挂载的搜索框要等这一帧布局完才拿得到 State。
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => _searchKey.currentState?.focusAndSelectAll(),
+    );
   }
 
   /// 强制刷新：扫描进行中时给出提示，而不是被单飞守卫静默忽略。
@@ -417,6 +444,7 @@ class _LibraryPageState extends State<LibraryPage> {
         subtitle: context.l10n.librarySongMatch(count),
         actions: [
           ToolbarSearchField(
+            key: _searchKey,
             hintText: context.l10n.librarySearchSongsHint,
             onChanged: (v) => setState(() => _query = v),
             onClose: _exitSearch,

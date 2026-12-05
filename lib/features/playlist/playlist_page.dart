@@ -44,6 +44,9 @@ class _PlaylistPageState extends State<PlaylistPage> {
   final _playlistFilterCache = QueryFilterCache<Playlist>();
   StreamSubscription<ShellAction>? _actionSub;
 
+  /// 搜索框句柄：⌘F 已在搜索态时要重新聚焦并全选。
+  final _searchKey = GlobalKey<ToolbarSearchFieldState>();
+
   @override
   void initState() {
     super.initState();
@@ -75,7 +78,25 @@ class _PlaylistPageState extends State<PlaylistPage> {
         break; // 强制刷新属于音乐库页。
       case ShellAction.openAbout:
         break; // 关于页属于设置页。
+      case ShellAction.focusSearch:
+        // 动作是广播，只有当前 tab 响应。
+        if (widget.controller?.tab.value == NavigationItem.playlists) {
+          _focusSearch();
+        }
     }
+  }
+
+  /// 打开搜索；已打开则聚焦并全选。
+  void _focusSearch() {
+    if (_searchActive) {
+      _searchKey.currentState?.focusAndSelectAll();
+      return;
+    }
+    setState(() => _searchActive = true);
+    // 新挂载的搜索框要等这一帧布局完才拿得到 State。
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => _searchKey.currentState?.focusAndSelectAll(),
+    );
   }
 
   void _onChanged() {
@@ -362,14 +383,12 @@ class _PlaylistPageState extends State<PlaylistPage> {
 
   /// 播放整个播放列表：菜单「播放」与卡片悬停播放按钮共用。
   Future<void> _playPlaylist(Playlist playlist) async {
-    final songs = await ServiceLocator.songRepo.getSongsInPlaylist(
-      playlist.id,
-    );
+    final songs = await ServiceLocator.songRepo.getSongsInPlaylist(playlist.id);
     if (!mounted) return;
     if (songs.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.playlistEmpty)),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(context.l10n.playlistEmpty)));
       return;
     }
     ServiceLocator.player.playFromList(songs, startIndex: 0);
@@ -519,6 +538,7 @@ class _PlaylistPageState extends State<PlaylistPage> {
       actions: _searchActive
           ? [
               ToolbarSearchField(
+                key: _searchKey,
                 hintText: context.l10n.playlistSearchHint,
                 onChanged: (v) => setState(() => _query = v),
                 onClose: _exitSearch,

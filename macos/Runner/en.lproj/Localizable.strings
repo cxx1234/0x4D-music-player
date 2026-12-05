@@ -16,6 +16,7 @@
 
 /* Playback menu */
 "menu.playback" = "Playback";
+"menu.nowPlaying" = "Now Playing";
 "menu.previous" = "Previous";
 "menu.play" = "Play";
 "menu.pause" = "Pause";
@@ -43,6 +44,16 @@
 "menu.paste" = "Paste";
 "menu.delete" = "Delete";
 "menu.selectAll" = "Select All";
+"menu.find" = "Find…";
+
+/* Go menu */
+"menu.go" = "Go";
+"menu.back" = "Back";
+"menu.navLibrary" = "Music Library";
+"menu.navAlbums" = "Albums";
+"menu.navArtists" = "Artists";
+"menu.navPlaylists" = "Playlists";
+"menu.navSettings" = "Settings";
 
 /* Window menu */
 "menu.window" = "Window";

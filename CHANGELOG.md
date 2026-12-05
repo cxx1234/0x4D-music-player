@@ -5,6 +5,27 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.9] - 2026-12-05
+
+### Added
+- The Go menu now leads with Back (⌘[), greyed out when the current route stack
+  cannot pop, matching Finder's Go ▸ Back. Dialog and popup routes count as a
+  level, so Back closes them too.
+- ⌘1…⌘5 (Ctrl+1…5 elsewhere) switch between the library, albums, artists,
+  playlists and settings tabs, and macOS gains a Go menu with the same five
+  entries, checked on the active tab. ⌘0 (Ctrl+0) opens the Now Playing page
+  through the same reveal animation as clicking the mini player; it sits in the
+  same Go menu, above a separator, since it is the "zero-th page" next to the
+  five tabs. Switching from a detail page or a dialog
+  returns to the main window first, and switching from the Now Playing page
+  plays its retract animation instead of snapping away.
+- ⌘F (Edit ▸ Find…) now focuses the search field of the current tab. Pressing it
+  again focuses the field and selects the existing query, and pressing it while
+  the field is collapsing reopens it instead of closing the search. Detail pages,
+  the Now Playing page, settings, dialogs and popup menus ignore it silently, and
+  non-macOS platforms use Ctrl+F. The search is per tab: library, albums, artists
+  and playlists each react only when they are the active tab.
+
 ## [0.5.8] - 2026-12-05
 
 ### Added

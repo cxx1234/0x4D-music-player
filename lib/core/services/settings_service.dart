@@ -444,9 +444,9 @@ class SettingsService {
 
   /// 列表密度变化通知：驱动列表页**局部**重建（`ListDensityBuilder`）。
   ///
-  /// 不走 `MaterialApp` 整树重建：`ShellPage` 的保活页是 const 实例
-  /// （`const ArtistsPage()`），父级重建会被 identical-widget 短路吃掉，
-  /// 整树重建并不能保证它们真的 build（见 `docs/Pitfalls.md` C21）。
+  /// 不走 `MaterialApp` 整树重建：`ShellPage` 的保活页是缓存的同一 widget 实例
+  /// （`late final _artistsPage`，参数恒定），父级重建会被 identical-widget 短路
+  /// 吃掉，整树重建并不能保证它们真的 build（见 `docs/Pitfalls.md` C21）。
   final ValueNotifier<ListDensity> listDensityNotifier =
       ValueNotifier<ListDensity>(ListDensity.comfortable);
 
