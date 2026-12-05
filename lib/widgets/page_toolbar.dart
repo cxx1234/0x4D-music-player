@@ -4,10 +4,9 @@ import '../core/constants/layout.dart';
 
 /// 页面顶部标题工具栏：统一各页（音乐库/专辑/歌手/播放列表/设置）的标题区。
 ///
-/// 结构：总高 [PlatformLayoutConfig.pageToolbarHeight] = 顶部填充
-/// [PlatformLayoutConfig.pageToolbarTopInset]
-/// + 内容块 [PlatformLayoutConfig.pageToolbarContentHeight]
-/// （标题/计数/操作按钮在其中垂直居中）。取值按平台由 [layoutConfig] 决定。
+/// 结构：总高 = 顶部填充 [PlatformLayoutConfig.pageToolbarTopInset]（32）
+/// + 内容块 [PlatformLayoutConfig.pageToolbarContentHeight]（80）= **112**
+/// （标题/计数/操作按钮在内容块里垂直居中）。取值按平台由 [layoutConfig] 决定。
 ///
 /// 使用：
 /// ```dart
@@ -38,8 +37,8 @@ class PageToolbar extends StatelessWidget {
     return Padding(
       padding: EdgeInsets.only(
         top: layoutConfig.pageToolbarTopInset,
-        left: 24,
-        right: 24,
+        left: kPageInset,
+        right: kPageInset,
       ),
       child: SizedBox(
         height: layoutConfig.pageToolbarContentHeight,

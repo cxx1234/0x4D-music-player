@@ -1,3 +1,4 @@
+import '../core/constants/layout.dart';
 import 'dart:math' as math;
 import 'dart:ui' show lerpDouble;
 
@@ -31,7 +32,7 @@ const double kDetailHeaderBackdropScrim = 0.70;
 
 /// 详情页歌曲列表的内边距：顶部 16，正在播放的高亮行不会贴着详情块底边线；
 /// 左右 16 与所有歌曲列表一致（高亮条宽度统一），底部 16 收尾。
-const EdgeInsets kDetailSongListPadding = EdgeInsets.all(16);
+const EdgeInsets kDetailSongListPadding = EdgeInsets.all(kContentInset);
 
 /// 详情块的模糊底片：封面放大模糊 + 主题背景色 scrim，铺满整块头部。
 Widget _backdrop(BuildContext context, String artPath) {
