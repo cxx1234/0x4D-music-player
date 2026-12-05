@@ -10,7 +10,8 @@ import 'package:flutter/material.dart';
 /// ```
 /// Container(
 ///   clipBehavior: Clip.hardEdge,
-///   decoration: BoxDecoration(color, borderRadius, boxShadow: 3条实线),
+///   decoration: BoxDecoration(color, borderRadius, boxShadow),
+///   foregroundDecoration: BoxDecoration(borderRadius, 1px outlineVariant),
 ///   child: Material(type: transparency, child: InkWell(child)),
 /// )
 /// ```
@@ -55,12 +56,22 @@ class CardSurface extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final radius = BorderRadius.circular(borderRadius);
     return Container(
       clipBehavior: Clip.hardEdge,
       decoration: BoxDecoration(
         color: color ?? scheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(borderRadius),
+        borderRadius: radius,
         boxShadow: showShadow ? bottomDropShadow(scheme) : null,
+      ),
+      // 描边必须画在 **foreground**：放在 decoration 上会被不透明的封面图盖掉
+      // 内侧一半（`Border.all` 以边线为中心，child 的裁剪路径却是外侧圆角，
+      // 两者在圆角处还会错开，露出暗角）。
+      foregroundDecoration: BoxDecoration(
+        borderRadius: radius,
+        border: Border.all(
+          color: scheme.outlineVariant.withValues(alpha: kCardBorderAlpha),
+        ),
       ),
       child: Material(
         type: MaterialType.transparency,
@@ -79,6 +90,9 @@ class CardSurface extends StatelessWidget {
     );
   }
 }
+
+/// 卡片描边透明度：`outlineVariant` 太实，压在封面上会读成"框住图片"。
+const double kCardBorderAlpha = 0.6;
 
 /// 3 条无 blur 实线底部投影：偏移 (0,1)/(0,2)/(0,3)、透明度递减。
 ///
