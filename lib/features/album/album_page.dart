@@ -13,11 +13,15 @@ import '../../core/utils/memoized_filter.dart';
 import '../../core/utils/search_util.dart';
 import '../../l10n/app_localizations.dart';
 import '../../l10n/l10n.dart';
+import '../../widgets/loading_state.dart';
 import '../../widgets/cached_album_art.dart';
 import '../../widgets/context_menu.dart';
 import '../../widgets/cover_card.dart';
 import '../../widgets/detail_header.dart';
 import '../../widgets/detail_top_bar.dart';
+import '../../widgets/grid_size_builder.dart';
+import '../../widgets/grid_size_button.dart';
+import '../../widgets/skeletons.dart';
 import '../../widgets/morph_menu.dart';
 import '../../widgets/page_toolbar.dart';
 import '../../widgets/search_empty_state.dart';
@@ -116,18 +120,17 @@ class _AlbumsPageState extends State<AlbumsPage> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-
-    if (_viewModel.loading) {
-      return const Center(child: CircularProgressIndicator());
-    }
-
+    final loading = _viewModel.loading;
     final albums = _filteredAlbums;
 
     return Column(
       children: [
-        _buildAppBar(albums.length),
+        // 加载中保留标题栏，只把内容区换成骨架 —— 切 tab 时不会先白屏再跳出版面。
+        _buildAppBar(loading ? null : albums.length),
         const Divider(height: 1),
-        if (albums.isEmpty)
+        if (loading)
+          const Expanded(child: GridSkeleton())
+        else if (albums.isEmpty)
           _searchActive
               ? Expanded(child: SearchEmptyState(query: _query))
               : _buildEmptyState(theme)
@@ -137,12 +140,14 @@ class _AlbumsPageState extends State<AlbumsPage> {
     );
   }
 
-  Widget _buildAppBar(int count) {
+  Widget _buildAppBar(int? count) {
     return PageToolbar(
       title: context.l10n.albumTitle,
-      subtitle: _searchActive
-          ? context.l10n.albumMatch(count)
-          : context.l10n.albumCount(count),
+      subtitle: count == null
+          ? null
+          : (_searchActive
+                ? context.l10n.albumMatch(count)
+                : context.l10n.albumCount(count)),
       actions: _searchActive
           ? [
               ToolbarSearchField(
@@ -153,6 +158,7 @@ class _AlbumsPageState extends State<AlbumsPage> {
               ),
             ]
           : [
+              const GridSizeButton(),
               IconButton(
                 icon: const Icon(Icons.search),
                 tooltip: context.l10n.commonSearch,
@@ -188,45 +194,57 @@ class _AlbumsPageState extends State<AlbumsPage> {
   }
 
   Widget _buildGrid(List<Album> albums) {
-    return Material(
-      type: MaterialType.transparency,
-      clipBehavior: Clip.hardEdge,
-      child: GridView.builder(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-        gridDelegate: const SliverGridDelegateWithClampedExtent(
-          maxCrossAxisExtent: 260,
-          minCrossAxisCount: 2,
-          maxCrossAxisCount: 8,
-          mainAxisSpacing: 16,
-          crossAxisSpacing: 16,
-          childAspectRatio: 0.76,
-        ),
-        itemCount: albums.length,
-        itemBuilder: (context, index) {
-          final album = albums[index];
-          // Builder 提供卡片自身的 context：菜单锚点要取卡片自己的 RenderBox
-          // （itemBuilder 的 context 会解析到 RenderSliverGrid）。
-          return Builder(
-            builder: (cardContext) => CoverCard(
-              cover: CachedAlbumArt(
-                albumArtFilePath: album.albumArtFilePath,
-                hasEmbeddedArt: album.albumArtFilePath != null,
-                size: double.infinity,
-                borderRadius: 0,
+    // 网格尺寸变化只重建这一棵子树（保活页是缓存实例，父级重建传不进来，
+    // 见 Pitfalls C21）。
+    return GridSizeBuilder(
+      builder: (context, gridSize) => Material(
+        type: MaterialType.transparency,
+        clipBehavior: Clip.hardEdge,
+        child: GridView.builder(
+          padding: const EdgeInsets.fromLTRB(
+            kContentInset,
+            kContentInset,
+            kContentInset,
+            16,
+          ),
+          gridDelegate: SliverGridDelegateWithClampedExtent(
+            maxCrossAxisExtent: gridSize.maxCrossAxisExtent,
+            minCrossAxisCount: 2,
+            maxCrossAxisCount: gridSize.maxCrossAxisCount,
+            mainAxisSpacing: 24,
+            crossAxisSpacing: 24,
+            // 封面按宽取方形，下面固定高文字块 —— 见 CoverCard.kCaptionHeight。
+            childAspectRatio: 1,
+            mainAxisExtentExtra: CoverCard.kCaptionHeight,
+          ),
+          itemCount: albums.length,
+          itemBuilder: (context, index) {
+            final album = albums[index];
+            // Builder 提供卡片自身的 context：菜单锚点要取卡片自己的 RenderBox
+            // （itemBuilder 的 context 会解析到 RenderSliverGrid）。
+            return Builder(
+              builder: (cardContext) => CoverCard(
+                cover: CachedAlbumArt(
+                  albumArtFilePath: album.albumArtFilePath,
+                  hasEmbeddedArt: album.albumArtFilePath != null,
+                  size: double.infinity,
+                  borderRadius: 0,
+                  decodeSizeHint: gridSize.maxCrossAxisExtent,
+                ),
+                title: album.name,
+                subtitle: _albumSubtitle(context.l10n, album),
+                onTap: () => _openAlbumDetail(context, album),
+                // 触屏没有三点，长按是卡片菜单的唯一入口。
+                onLongPress: () => _showAlbumMenu(album, cardContext),
+                onSecondaryTap: (ctx) => _showAlbumMenu(album, ctx),
+                // 悬停动作（桌面）：中央播放按钮 + 右下角三点。
+                onPlay: () => _playAlbum(album),
+                playTooltip: context.l10n.playerPlayAll,
+                onMore: () => _showAlbumMenu(album, cardContext),
               ),
-              title: album.name,
-              subtitle: _albumSubtitle(context.l10n, album),
-              onTap: () => _openAlbumDetail(context, album),
-              // 触屏没有三点，长按是卡片菜单的唯一入口。
-              onLongPress: () => _showAlbumMenu(album, cardContext),
-              onSecondaryTap: (ctx) => _showAlbumMenu(album, ctx),
-              // 悬停动作（桌面）：中央播放按钮 + 右下角三点。
-              onPlay: () => _playAlbum(album),
-              playTooltip: context.l10n.playerPlayAll,
-              onMore: () => _showAlbumMenu(album, cardContext),
-            ),
-          );
-        },
+            );
+          },
+        ),
       ),
     );
   }
@@ -407,7 +425,7 @@ class _AlbumDetailContentState extends State<_AlbumDetailContent> {
   Widget build(BuildContext context) {
     final player = ServiceLocator.player;
 
-    if (_loading) return const Center(child: CircularProgressIndicator());
+    if (_loading) return const LoadingState();
 
     return ListenableBuilder(
       // uiListenable（切歌/播放态/队列）：只订 currentSongNotifier 的话，

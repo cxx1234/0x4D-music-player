@@ -49,6 +49,17 @@
 /* 前往菜单 */
 "menu.go" = "前往";
 "menu.back" = "返回";
+
+/* 显示菜单 */
+"menu.view" = "显示";
+"menu.listDensity" = "列表密度";
+"menu.densityComfortable" = "舒适";
+"menu.densityCompact" = "紧凑";
+"menu.gridSize" = "网格大小";
+"menu.gridSmall" = "小";
+"menu.gridMedium" = "中";
+"menu.gridLarge" = "大";
+"menu.gridExtraLarge" = "超大";
 "menu.navLibrary" = "音乐库";
 "menu.navAlbums" = "专辑";
 "menu.navArtists" = "歌手";

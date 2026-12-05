@@ -288,7 +288,25 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsListDensityTitle => '列表密度';
 
   @override
-  String get settingsListDensitySubtitle => '作用于音乐库、歌手、我的收藏、播放列表';
+  String get settingsListDensitySubtitle => '歌曲与歌手列表的行高';
+
+  @override
+  String get settingsGridSizeTitle => '网格大小';
+
+  @override
+  String get settingsGridSizeSubtitle => '专辑与播放列表页的封面网格';
+
+  @override
+  String get gridSizeSmall => '小';
+
+  @override
+  String get gridSizeMedium => '中';
+
+  @override
+  String get gridSizeLarge => '大';
+
+  @override
+  String get gridSizeExtraLarge => '超大';
 
   @override
   String get listDensityComfortable => '舒适';

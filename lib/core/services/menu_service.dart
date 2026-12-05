@@ -62,6 +62,12 @@ class MenuService {
   /// 菜单「前往 › 返回」(⌘[)：弹掉最上层路由（由 App 注入）。
   void Function()? goBack;
 
+  /// 菜单「显示 › 列表密度」：参数是 `ListDensity.name`（由 App 注入）。
+  void Function(String name)? onSelectListDensity;
+
+  /// 菜单「显示 › 网格大小」：参数是 `GridSize.name`（由 App 注入）。
+  void Function(String name)? onSelectGridSize;
+
   /// 当前 tab（`NavigationItem.name`），原生菜单据此打勾。
   ///
   /// 只在值变化时推通道；与播放态共用同一份去重快照。
@@ -71,6 +77,21 @@ class MenuService {
   void setActiveTab(String tab) {
     if (_activeTab == tab) return;
     _activeTab = tab;
+    _push();
+  }
+
+  /// 浏览类偏好（原生「显示」菜单打勾用）。
+  String _listDensity = 'comfortable';
+  String _gridSize = 'medium';
+
+  /// 同步列表密度 / 网格大小（App 订阅 settings 的两个 notifier 后调用）。
+  void setBrowsingPrefs({
+    required String listDensity,
+    required String gridSize,
+  }) {
+    if (_listDensity == listDensity && _gridSize == gridSize) return;
+    _listDensity = listDensity;
+    _gridSize = gridSize;
     _push();
   }
 
@@ -95,6 +116,8 @@ class MenuService {
     int sleepTimerMinutes,
     String activeTab,
     bool canGoBack,
+    String listDensity,
+    String gridSize,
   })?
   _lastPushed;
 
@@ -173,6 +196,12 @@ class MenuService {
         openNowPlaying?.call();
       case 'back':
         goBack?.call();
+      case 'setListDensity':
+        final name = args['value'];
+        if (name is String) onSelectListDensity?.call(name);
+      case 'setGridSize':
+        final name = args['value'];
+        if (name is String) onSelectGridSize?.call(name);
     }
     return null;
   }
@@ -237,6 +266,8 @@ class MenuService {
       sleepTimerMinutes: timerState?.requested?.inMinutes ?? 0,
       activeTab: _activeTab,
       canGoBack: _canGoBack,
+      listDensity: _listDensity,
+      gridSize: _gridSize,
     );
     final last = _lastPushed;
     if (last != null &&
@@ -249,7 +280,9 @@ class MenuService {
         last.sleepTimerMode == state.sleepTimerMode &&
         last.sleepTimerMinutes == state.sleepTimerMinutes &&
         last.activeTab == state.activeTab &&
-        last.canGoBack == state.canGoBack) {
+        last.canGoBack == state.canGoBack &&
+        last.listDensity == state.listDensity &&
+        last.gridSize == state.gridSize) {
       return;
     }
     _lastPushed = state;
@@ -266,6 +299,8 @@ class MenuService {
             'sleepTimerMinutes': state.sleepTimerMinutes,
             'activeTab': state.activeTab,
             'canGoBack': state.canGoBack,
+            'listDensity': state.listDensity,
+            'gridSize': state.gridSize,
           })
           .catchError((Object e) {
             // 通道未就绪 / 调用失败：清掉快照让下次推送重试。否则这次丢掉的

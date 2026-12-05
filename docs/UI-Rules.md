@@ -9,19 +9,33 @@
 ## 1. 布局配置（lib/core/constants/layout.dart）
 
 - 结构：`PlatformLayoutConfig` 类（字段 `sidebarTopInset` / `sidebarWidth` /
-  `pageToolbarHeight` / `pageToolbarTopInset` / `pageToolbarContentHeight`），通过全局 getter
+  `pageToolbarTopInset` / `pageToolbarContentHeight`），通过全局 getter
   `layoutConfig` 按 `defaultTargetPlatform` 选择（macOS → `_macOS`，其余 → `_default`）。
+  ⚠️ **没有** `pageToolbarHeight` 字段：总高 = `pageToolbarTopInset` + `pageToolbarContentHeight`
+  （2026-12-05 删掉那个未被读取、且与两者之和对不上的旧字段，避免两处真值）。
 
 | 字段 | macOS | 其他(Windows/Linux…) | 含义 |
 |---|---|---|---|
 | `sidebarTopInset` | 52 | 0 | 左侧边栏顶部预留（红绿灯区域；macOS 专属） |
-| `sidebarWidth` | 92 | 80 | 左侧边栏（NavigationRail）宽度（macOS 让红绿灯组水平居中） |
-| `pageToolbarHeight` | 112 | 112 | 页面标题工具栏总高 |
+| `sidebarWidth` | 90 | 90 | 左侧边栏（NavigationRail）宽度（macOS 靠它让红绿灯组落在侧栏中线附近） |
 | `pageToolbarTopInset` | 32 | 32 | 工具栏顶部填充（替代被移除的全局顶栏高度） |
-| `pageToolbarContentHeight` | 80 | 80 | 工具栏内容块高度（内容垂直居中） |
-| `detailTopBarHeight` | 52 | 56 | 详情页顶栏总高（macOS 与 unified 工具栏红绿灯中心对齐） |
+| `pageToolbarContentHeight` | 80 | 80 | 工具栏内容块高度（内容垂直居中）；总高 = 32 + 80 = **112** |
+| `detailTopBarHeight` | 52 | 52 | 详情页顶栏总高（macOS 与 unified 工具栏红绿灯中心对齐；Windows 待调试时可调） |
 | `detailTopBarLeftInset` | 95 | 0 | 详情页左侧预留（macOS 让过红绿灯；Windows 不生效） |
 | `playerTopBarTopReserve` | 40 | 0 | 播放页顶部红绿灯预留区（顶栏总高 = 56 控件区 + 本值） |
+
+- **左缘基准（2026-12-05 统一）**：页面级与内容级同为 **16**（`kPageInset` /
+  `kContentInset`），标题、右侧按钮、设置卡片与列表/网格左缘对齐。
+
+  | 层级 | 值 | 用在哪 |
+  | --- | --- | --- |
+  | 页面级 | **16** | `PageToolbar`、页面横幅（扫描进度/结果）、设置卡外边距、播放列表空态 |
+  | 内容级 | **16** | 列表 / 网格的左右内边距、`kDetailSongListPadding` |
+  | 详情块内缩 | **40** | `DetailHeader`（刻意特例：大块内缩，与内容不同级） |
+  | hero 专用 | **26** | `ArtistHero` 名字左边（由封面羽化带宽度推导） |
+
+  以前页面级是 24、内容级是 16，标题比列表整体右缩 8px；40 与 26 不是错误，
+  不要在统一时把它们也拉齐。
 
 - 旧的**全局顶栏（TopBar）已于 2026-08-04 移除**，改为「页面避让」方案：
   - 左侧 NavigationRail 顶部预留 `layoutConfig.sidebarTopInset`（macOS=52）给红绿灯；
@@ -74,7 +88,7 @@
 
 ## 3. 左侧边栏（NavigationRail）对齐参考
 
-- NavigationRail 宽度：macOS = `layoutConfig.sidebarWidth`（92），顶部外包 `Padding(top: layoutConfig.sidebarTopInset)`。
+- NavigationRail 宽度：`layoutConfig.sidebarWidth`（90），顶部外包 `Padding(top: layoutConfig.sidebarTopInset)`。
 - 红绿灯由 unified 工具栏原生定位（中心 ≈26）；侧栏预留 `sidebarTopInset = 52` 使红绿灯在其中垂直居中。
 - **入口 tooltip（2026-10-26）**：侧栏是 `NavigationRailLabelType.selected`，只有选中项
   显示文字，其余入口只有图标 —— 给**未选中**项在 `icon` 槽位包
@@ -88,7 +102,7 @@
 ## 4. 页面工具栏（PageToolbar）
 
 - 组件：`lib/widgets/page_toolbar.dart`，参数 `{title, subtitle?, actions?}`。
-- 结构：总高 `layoutConfig.pageToolbarHeight`（112）= 顶部填充 `layoutConfig.pageToolbarTopInset`（32）
+- 结构：总高 112 = 顶部填充 `layoutConfig.pageToolbarTopInset`（32）
   + 内容块 `layoutConfig.pageToolbarContentHeight`（80，内容垂直居中）。
 - 已覆盖：音乐库 / 专辑 / 歌手 / 播放列表 / 设置。
 - **新页面接入规范**：顶部标题区一律用 `PageToolbar`，不要自行写 padding/Row，
@@ -96,7 +110,8 @@
 
 ### 4.3 页面内嵌搜索（PageToolbar actions）
 
-- **入口**：各功能页（音乐库/专辑/歌手/播放列表）标题栏 `PageToolbar.actions` 最前放搜索图标按钮（`Icons.search`，tooltip「搜索」）。设置页不做搜索。
+- **入口**：各功能页（音乐库/专辑/歌手/播放列表）标题栏 `PageToolbar.actions` 放搜索图标按钮（`Icons.search`，tooltip「搜索」）。设置页不做搜索。
+- **actions 顺序**（2026-12-05 调整）：专辑页 = `网格 → 搜索`；播放列表页 = `新增 → 网格 → 搜索 → 更多`；音乐库 / 歌手仍是搜索在最前。网格尺寸入口固定排在搜索之前（用户指定）。
 - **进入**：点击后其余 actions 清空，仅保留 `ToolbarSearchField`（`lib/widgets/toolbar_search_field.dart`）——内部放大镜 + 有输入时清空按钮 + 外部关闭按钮；搜索框宽度弹性：最小 `minWidth`（默认 240），最大 = 窗口宽 × `maxWidthFactor`（默认 0.4，最大化窗口时变宽）。
 - **过滤**：内存过滤，统一用 `lib/core/utils/search_util.dart` 的 `normalizeQuery`/`containsIgnoreCase`（纯函数，可单测）；查询为空显示全部内容。
 - **匹配数**：搜索中 `PageToolbar.subtitle` 显示「匹配 N 首/张/位/个」。
@@ -108,7 +123,7 @@
 ### 4.1 详情页顶部栏（DetailTopBar）
 
 - 组件：`lib/widgets/detail_top_bar.dart`，实现 `PreferredSizeWidget`，走 Scaffold `appBar:` 槽位（body 无需改动）。
-- 结构：总高 `layoutConfig.detailTopBarHeight`（macOS=52 与红绿灯中心对齐，其余=56）；左侧 `layoutConfig.detailTopBarLeftInset`（macOS=95 让过红绿灯，其余=0）；返回键与右侧功能按钮用 `IconButtonTheme` 统一（icon 22 / 命中区 36）；标题 `titleMedium` 左对齐，距左侧按钮约一个按钮宽度（32）。
+- 结构：总高 `layoutConfig.detailTopBarHeight`（目前两平台都是 52，macOS 与红绿灯中心对齐；Windows 待调试时可调）；左侧 `layoutConfig.detailTopBarLeftInset`（macOS=95 让过红绿灯，其余=0）；返回键与右侧功能按钮用 `IconButtonTheme` 统一（icon 22 / 命中区 36）；标题 `titleMedium` 左对齐，距左侧按钮约一个按钮宽度（32）。
 - 已覆盖：专辑/歌手/播放列表详情、我的收藏。
 - **规范**：二级详情页一律用 `DetailTopBar`；「播放全部」等大操作不放此栏（由页面内容区放置）。
 
@@ -142,8 +157,74 @@
 - 组件：`lib/widgets/card_surface.dart` —— `Container`（`surfaceContainerLow` 底色 + 圆角 12 + `boxShadow`）+ `Material(transparency)` + `InkWell`（水波保留）。
 - **阴影**：`bottomDropShadow()` 3 条 `blurRadius: 0` 实线（偏移 (0,1)/(0,2)/(0,3)、alpha .10/.07/.04、颜色 `scheme.shadow`）。`blurRadius: 0` = 纯色填充，**不触发 Impeller 的 SDF blur** —— 弱 GPU / Intel 上近零 raster 开销（perf 验证：关 elevation 阴影从 ~20ms 尖峰回到 60fps）。
 - **规范**：卡片一律用 `CardSurface`；**勿用 `Card(elevation:)`**（Material elevation 阴影在 Impeller macOS SDF 路径上开销高）。
+- **1px 描边**（2026-12-05）：`CardSurface` 恒定 1px 描边，颜色 `outlineVariant @ 0.6`
+  （`kCardBorderAlpha`）。深色主题下卡片底色（`surfaceContainerLow`）与页面只差一档、
+  3 条实线投影看不见，没有描边就分不出边界。
+  - ⚠️ **必须画在 `foregroundDecoration`**，不能放进 `decoration`：`Border.all` 以边线为中心，
+    child（不透明封面）的裁剪路径却是外侧圆角 —— 放在 decoration 上会被盖掉内侧一半，
+    圆角处还会因为两条路径错开露出暗角（2026-12-05 实测截图）。
+  - 颜色与 `DetailHeader` 底边线、详情块 hairline 同源；透明度调 `kCardBorderAlpha` 一处。
+  - ⚠️ 不要再给 `CoverCard` 的封面单独加描边 —— 卡片这一圈已经画了，叠起来会出现双线。
 - 已覆盖：专辑/播放列表网格（`CoverCard`）、播放列表「我的收藏」卡、音乐库文件夹行；`DetailHeader` 用 `elevation: 0` + 底边线分隔。
 - 调参：改 `card_surface.dart` 一处即可（alpha / 偏移 / 底色）。
+- **网格顶部内边距与左右一致（16）**（2026-12-05）：网格卡片是封面贴边、没有行内留白，
+  顶部写 8 会显得比左右空得少一半；列表行有 `ListTile` 的行内居中（视觉 ≈18），
+  所以列表的 4 不需要改。
+- **网格间距 24、卡片内边距 12**（2026-12-05，用户反馈 16/8 太挤）：两个方向统一 24
+  （列/行沟槽一致，滚动时不会读成错位），卡片内边距 12 让「封面 → 标题」也松一点；
+  文字块高随之 56 → **64**（12 + 20 + 4 + 16 + 12）。
+- **网格格子的高度 = 格宽 + 文字块高**（2026-12-05）：`CoverCard` 是「弹性封面 + 固定高文字块」，
+  所以网格用 `childAspectRatio: 1` + `mainAxisExtentExtra: CoverCard.kCaptionHeight`（64），
+  封面区域严格 1:1。以前写 `childAspectRatio: 0.76` 时格子高 = 宽 ÷ 0.76，封面框比正方形高，
+  方图按高度缩放后左右被裁 2–5%（格越宽越明显）。
+  - 别退回固定比例：文字块高度是常数、封面高度是 `宽 ÷ 比例`，一个比例不可能在所有列宽下都刚好方形。
+  - 系统字号放大时文字块自己变高、封面（`Expanded`）缩小，不会溢出。
+  - 回归测试：`test/grid_layout_test.dart`「`mainAxisExtentExtra` 把固定文字块加在格子高度上」。
+- **网格尺寸档位**（2026-12-05，设置 › 外观 › 网格大小）：`lib/core/constants/grid_size.dart`
+  的 `GridSize` 是唯一出处，两个网格都从它取参数（不要再写死 260/8）：
+
+  | 档位 | `maxCrossAxisExtent` | `maxCrossAxisCount` | 1440 窗口 | 640 窗口（最小） |
+  | --- | --- | --- | --- | --- |
+  | `small` | 200 | 12 | 7 列 / ~174 | 3 列 / ~162 |
+  | `medium`（默认 = 旧值） | 260 | 8 | 6 列 / ~206 | 2 列 / ~250 |
+  | `large` | 340 | 6 | 4 列 / ~317 | 2 列 / ~250 |
+  | `extraLarge` | 460 | 5 | 3 列 / ~428 | 2 列 / ~250 |
+
+  - 只作用于专辑页与播放列表页；歌手详情的专辑轨道固定 180（hero 版式），列表读
+    `ListDensity`，互不影响。
+  - ⚠️ 最小窗口下 `medium` 及以上都是 2 列（列数下限 2），差别要更宽的窗口才看得出来。
+  - **必须走 `GridSizeBuilder`** 订阅，不能让页面自己读设置：保活页是缓存实例
+    （`Pitfalls.md` C21），父级重建传不进来。
+  - 封面解码：网格把档位宽作为 `CachedAlbumArt.decodeSizeHint`（拼图 `PlaylistCover`
+    内部除以 2）；不传时仍回落 256，大档会发虚。
+- **三个入口，一份设置**（2026-12-05）：设置 › 外观、专辑/播放列表工具栏的
+  `GridSizeButton`（`lib/widgets/grid_size_button.dart`，`PopupMenuButton` + 勾选）、
+  macOS「显示 › 网格大小」子菜单。三处都读写 `gridSizeNotifier`，改哪边都即时生效；
+  **不要**在别处再存一份档位。
+  - 工具栏按钮只在有网格的两页出现（音乐库工具栏已满，且那里管的是列表密度）。
+  - 搜索模式下工具栏只保留搜索框，按钮随其他 actions 一起收起（与现有约定一致）。
+  - 「显示」菜单另含「列表密度」子菜单；`MenuService` 的状态推送里带
+    `listDensity` / `gridSize` 两个字段，供原生打勾。
+
+### 4.5 加载态（LoadingState / 骨架屏，2026-12-05）
+
+- **统一组件**：`lib/widgets/loading_state.dart`（`LoadingState`）—— 24×24、
+  `strokeWidth 2`、`onSurfaceVariant @ 0.6`，与歌词面板的细环同一套观感。
+  - **延迟 120ms 才淡入**（`LoadingState.delay`）：本地 DB 查询通常几十毫秒，直接显示
+    会让每次切页都闪一下。
+  - 用在：详情页 / 我的收藏 / 日志页 / 添加歌曲面板等「局部加载」。
+  - 例外：歌词面板保留自己的 22px 版本（尺寸由歌词区布局决定）。
+- **骨架屏**：`lib/widgets/skeletons.dart` —— 首次加载的四个浏览页（音乐库 / 专辑 /
+  歌手 / 播放列表）**保留标题栏**、内容区换成骨架：
+  - `SongListSkeleton`：行高与封面尺寸跟 `ListDensity` 走；歌手列表传 `circle: true`。
+  - `GridSkeleton`：与真实网格共用 `GridSize` 参数与 `CoverCard.kCaptionHeight`，
+    加载完成后不会跳版式。
+  - 脉冲只有一个 1.2s 的透明度呼吸（`SkeletonPulse`），**不做 shimmer 渐变**（离屏层太贵）；
+    非选中 tab 由 `TickerMode` 自动停表。
+  - ⚠️ 骨架里会用到 `ListDensityBuilder` / `GridSizeBuilder`：两者在
+    `ServiceLocator.isReady == false` 时回落默认档（音乐库首帧就可能走这条路）。
+- 回归测试：`test/loading_state_test.dart`（延迟 / 文案 / `fill: false`）、
+  `test/skeletons_test.dart`（骨架与真实网格同参数、列表不可滚动）。
 
 ### 4.4 可折叠详情块（CollapsibleDetailHeader）
 
@@ -450,7 +531,8 @@
   跳转**（进某个分区 / 播放页），更接近 Finder 的「前往」；`goMenuItem()` 放在
   「编辑」之后、「窗口」之前。要改回 View 只需改 `menu.go` 的文案与函数名。
   菜单内容：返回（⌘`[`）→ 分隔线 → 正在播放（⌘0）→ 分隔线 → 音乐库…设置
-  （⌘1…⌘5）。
+  （⌘1…⌘5）。「显示」（View，列表密度 / 网格大小）与「前往」并列、位于其前 ——
+  Finder 的 View + Go 组合：显示管「怎么看」，前往管「去哪」。
 - **顺序**：序号 = `NavigationItem.values` 的下标（音乐库/专辑/歌手/播放列表/设置）。
   Dart 侧自动跟随枚举；**原生「前往」菜单的项与 `AppDelegate.tabOrder` 要手动同步**，
   与睡眠定时预设同样的「两处各一份」问题。
@@ -581,7 +663,8 @@
 
 - 入口：设置 › 外观 › 歌词显示（`lib/features/settings/lyrics_settings_page.dart`），
   以及播放页歌词工具栏的 `tune_rounded` 按钮；从播放页进入后返回，播放页必须重新同步设置并立即应用。
-- 设置 › 外观的卡片顺序固定为：主题模式 → 主题色 → 歌词显示 → 底栏播放进度填充。
+- 设置 › 外观的卡片顺序固定为：主题模式 → 主题色 → **网格大小** → **列表密度** →
+  歌词显示 → 底栏播放进度填充（2026-12-05 把网格大小提到列表密度之前，用户指定）。
 - 切歌时歌词区必须先清空旧文档并进入 loading；等 `PlayerService.loadedSongNotifier`
   指向当前曲后，再重新挂上 progress source 并 `loadDocument`。不能把
   `currentSongNotifier` 当成“新曲已加载”信号，否则旧歌词会挂在新歌下面，且

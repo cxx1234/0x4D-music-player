@@ -9,6 +9,7 @@ import '../../core/database/database.dart';
 import '../../core/services/service_locator.dart';
 import '../../core/utils/duration_format.dart';
 import '../../core/utils/logger.dart';
+import '../../widgets/loading_state.dart';
 import '../../widgets/cached_album_art.dart';
 import '../../l10n/l10n.dart';
 import '../../core/constants/list_density.dart';
@@ -296,9 +297,7 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
                 playAllEnabled: _songs.isNotEmpty,
               ),
               if (_loading)
-                const Expanded(
-                  child: Center(child: CircularProgressIndicator()),
-                )
+                const Expanded(child: LoadingState())
               else if (_songs.isEmpty)
                 _buildEmptyState(theme)
               else

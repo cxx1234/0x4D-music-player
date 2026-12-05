@@ -4,6 +4,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/constants/list_density.dart';
+import '../../core/constants/layout.dart';
 import '../../core/constants/motion.dart';
 import '../../core/database/database.dart';
 import '../../core/database/song_sort_order.dart';
@@ -21,6 +22,7 @@ import '../../widgets/index_scrollbar.dart';
 import '../../widgets/list_density_builder.dart';
 import '../../widgets/page_toolbar.dart';
 import '../../widgets/search_empty_state.dart';
+import '../../widgets/skeletons.dart';
 import '../../widgets/song_tile.dart';
 import '../../widgets/toolbar_search_field.dart';
 import '../playlist/song_actions.dart';
@@ -267,7 +269,14 @@ class _LibraryPageState extends State<LibraryPage> {
     final theme = Theme.of(context);
 
     if (!_ready) {
-      return _buildLoadingState(theme);
+      // 初始化完成前也保留标题栏，内容区用列表骨架（切 tab 不会先白屏）。
+      return Column(
+        children: [
+          _buildAppBar(),
+          const Divider(height: 1),
+          const Expanded(child: SongListSkeleton()),
+        ],
+      );
     }
 
     final filtered = _filteredSongs;
@@ -330,24 +339,6 @@ class _LibraryPageState extends State<LibraryPage> {
             ),
         ],
       ],
-    );
-  }
-
-  Widget _buildLoadingState(ThemeData theme) {
-    return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(Icons.library_music, size: 64, color: theme.colorScheme.primary),
-          const SizedBox(height: 16),
-          Text(
-            context.l10n.libraryYourLibrary,
-            style: theme.textTheme.headlineSmall,
-          ),
-          const SizedBox(height: 8),
-          const CircularProgressIndicator(),
-        ],
-      ),
     );
   }
 
@@ -437,6 +428,10 @@ class _LibraryPageState extends State<LibraryPage> {
   }
 
   Widget _buildAppBar() {
+    if (!_ready) {
+      // 未就绪：只留标题，不提供搜索/排序/导入（内容区是骨架）。
+      return PageToolbar(title: context.l10n.libraryTitle);
+    }
     if (_searchActive) {
       final count = _filteredSongs.length;
       return PageToolbar(
@@ -506,7 +501,10 @@ class _LibraryPageState extends State<LibraryPage> {
         valueListenable: _viewModel.scanProgressNotifier,
         builder: (context, progress, _) {
           return Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
+            padding: const EdgeInsets.symmetric(
+              horizontal: kPageInset,
+              vertical: 8,
+            ),
             child: SizedBox(
               height: 48, // 固定高度：进度刷新不改变尺寸
               child: Column(
@@ -568,7 +566,7 @@ class _LibraryPageState extends State<LibraryPage> {
     if (result == null) return const SizedBox.shrink();
     return Padding(
       // 底部比顶部多留 5pt：给扫描结果文字与下方分隔线/文件夹列表之间留白。
-      padding: const EdgeInsets.fromLTRB(24, 4, 24, 9),
+      padding: const EdgeInsets.fromLTRB(kPageInset, 4, kPageInset, 9),
       child: Row(
         children: [
           Icon(
@@ -676,7 +674,12 @@ class _LibraryPageState extends State<LibraryPage> {
         clipBehavior: Clip.hardEdge,
         child: ListView.builder(
           controller: _songScrollController,
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+          padding: const EdgeInsets.fromLTRB(
+            kContentInset,
+            4,
+            kContentInset,
+            16,
+          ),
           itemExtent: density.rowHeight,
           itemCount: songs.length,
           itemBuilder: (context, index) {

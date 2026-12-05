@@ -13,6 +13,7 @@ import '../../core/utils/memoized_filter.dart';
 import '../../core/utils/scroll_title.dart';
 import '../../core/utils/search_util.dart';
 import '../../l10n/l10n.dart';
+import '../../widgets/loading_state.dart';
 import '../../widgets/artist_hero.dart';
 import '../../widgets/cached_album_art.dart';
 import '../../widgets/context_menu.dart';
@@ -23,6 +24,7 @@ import '../../widgets/list_density_builder.dart';
 import '../../widgets/list_item_tile.dart';
 import '../../widgets/page_toolbar.dart';
 import '../../widgets/play_all_button.dart';
+import '../../widgets/skeletons.dart';
 import '../../widgets/search_empty_state.dart';
 import '../../widgets/song_tile.dart';
 import '../../widgets/toolbar_search_field.dart';
@@ -110,18 +112,17 @@ class _ArtistsPageState extends State<ArtistsPage> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-
-    if (_viewModel.loading) {
-      return const Center(child: CircularProgressIndicator());
-    }
-
+    final loading = _viewModel.loading;
     final artists = _filteredArtists;
 
     return Column(
       children: [
-        _buildAppBar(artists.length),
+        // 加载中保留标题栏，只把内容区换成骨架。
+        _buildAppBar(loading ? null : artists.length),
         const Divider(height: 1),
-        if (artists.isEmpty)
+        if (loading)
+          const Expanded(child: SongListSkeleton(circle: true))
+        else if (artists.isEmpty)
           _searchActive
               ? Expanded(child: SearchEmptyState(query: _query))
               : _buildEmptyState(theme)
@@ -131,12 +132,14 @@ class _ArtistsPageState extends State<ArtistsPage> {
     );
   }
 
-  Widget _buildAppBar(int count) {
+  Widget _buildAppBar(int? count) {
     return PageToolbar(
       title: context.l10n.artistTitle,
-      subtitle: _searchActive
-          ? context.l10n.artistMatch(count)
-          : context.l10n.artistCount(count),
+      subtitle: count == null
+          ? null
+          : (_searchActive
+                ? context.l10n.artistMatch(count)
+                : context.l10n.artistCount(count)),
       actions: _searchActive
           ? [
               ToolbarSearchField(
@@ -201,7 +204,12 @@ class _ArtistsPageState extends State<ArtistsPage> {
         clipBehavior: Clip.hardEdge,
         child: ListView.builder(
           controller: _scrollController,
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+          padding: const EdgeInsets.fromLTRB(
+            kContentInset,
+            4,
+            kContentInset,
+            16,
+          ),
           itemExtent: density.rowHeight,
           itemCount: artists.length,
           itemBuilder: (context, index) {
@@ -615,7 +623,7 @@ class _ArtistDetailContentState extends State<_ArtistDetailContent>
 
   @override
   Widget build(BuildContext context) {
-    if (_loading) return const Center(child: CircularProgressIndicator());
+    if (_loading) return const LoadingState();
 
     final theme = Theme.of(context);
     _heroLayout = _resolveHeroLayout();

@@ -49,6 +49,17 @@
 /* Go menu */
 "menu.go" = "Go";
 "menu.back" = "Back";
+
+/* View menu */
+"menu.view" = "View";
+"menu.listDensity" = "List Density";
+"menu.densityComfortable" = "Comfortable";
+"menu.densityCompact" = "Compact";
+"menu.gridSize" = "Grid Size";
+"menu.gridSmall" = "Small";
+"menu.gridMedium" = "Medium";
+"menu.gridLarge" = "Large";
+"menu.gridExtraLarge" = "Extra large";
 "menu.navLibrary" = "Music Library";
 "menu.navAlbums" = "Albums";
 "menu.navArtists" = "Artists";

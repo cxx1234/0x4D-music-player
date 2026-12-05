@@ -18,6 +18,10 @@ class ListDensityBuilder extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // 初始化完成前（例如音乐库首次构建、骨架屏）用默认档 ——
+    // 这里读 `ServiceLocator.settings` 会抛 StateError。
+    if (!ServiceLocator.isReady)
+      return builder(context, ListDensity.comfortable);
     return ValueListenableBuilder<ListDensity>(
       valueListenable: ServiceLocator.settings.listDensityNotifier,
       builder: (context, density, _) => builder(context, density),

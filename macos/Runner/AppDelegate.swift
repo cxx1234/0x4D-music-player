@@ -21,6 +21,9 @@ class AppDelegate: FlutterAppDelegate {
     var activeTab = "library"
     // 路由栈还能不能退（「前往 › 返回」是否可点）。
     var canGoBack = false
+    // 浏览类偏好（「显示」菜单打勾）。
+    var listDensity = "comfortable"
+    var gridSize = "medium"
   }
 
   /// 与 Dart `NavigationItem.values` 的顺序一一对应（⌘1…⌘5）。
@@ -116,6 +119,8 @@ class AppDelegate: FlutterAppDelegate {
     menuState.sleepTimerMinutes = (args["sleepTimerMinutes"] as? NSNumber)?.intValue ?? 0
     menuState.activeTab = (args["activeTab"] as? String) ?? "library"
     menuState.canGoBack = (args["canGoBack"] as? Bool) ?? false
+    menuState.listDensity = (args["listDensity"] as? String) ?? "comfortable"
+    menuState.gridSize = (args["gridSize"] as? String) ?? "medium"
     // 主动刷新所有菜单项（使能/标题/勾选随播放态即时同步）。
     refreshAllMenuItems()
   }
@@ -199,6 +204,20 @@ class AppDelegate: FlutterAppDelegate {
   /// 编辑 ›「查找…」(⌘F)：聚焦当前 tab 的搜索框（Dart 侧决定是否响应）。
   @objc private func findTapped(_ sender: Any?) { sendMenuAction("find") }
 
+  /// 显示 ›「列表密度」：representedObject 是 ListDensity.name。
+  @objc private func listDensityTapped(_ sender: Any?) {
+    guard let item = sender as? NSMenuItem,
+          let value = item.representedObject as? String else { return }
+    sendMenuAction("setListDensity", value: value)
+  }
+
+  /// 显示 ›「网格大小」：representedObject 是 GridSize.name。
+  @objc private func gridSizeTapped(_ sender: Any?) {
+    guard let item = sender as? NSMenuItem,
+          let value = item.representedObject as? String else { return }
+    sendMenuAction("setGridSize", value: value)
+  }
+
   /// 前往 ›「返回」(⌘[)：弹掉最上层路由（对话框 / 弹层也算一层）。
   @objc private func backTapped(_ sender: Any?) { sendMenuAction("back") }
 
@@ -256,6 +275,14 @@ class AppDelegate: FlutterAppDelegate {
       menuItem.state =
         (menuState.repeatMode == "all" && menuState.isShuffled) ? .on : .off
       return menuState.hasTrack
+    case #selector(listDensityTapped(_:)):
+      guard let value = menuItem.representedObject as? String else { return false }
+      menuItem.state = menuState.listDensity == value ? .on : .off
+      return true
+    case #selector(gridSizeTapped(_:)):
+      guard let value = menuItem.representedObject as? String else { return false }
+      menuItem.state = menuState.gridSize == value ? .on : .off
+      return true
     case #selector(backTapped(_:)):
       // 没有可退的路由时置灰（Finder 同款行为）。
       return menuState.canGoBack
@@ -320,6 +347,7 @@ class AppDelegate: FlutterAppDelegate {
     mainMenu.addItem(appMenuItem())
     mainMenu.addItem(fileMenuItem())
     mainMenu.addItem(editMenuItem())
+    mainMenu.addItem(viewMenuItem())
     mainMenu.addItem(goMenuItem())
     mainMenu.addItem(windowMenuItem())
     mainMenu.addItem(playbackMenuItem())
@@ -689,6 +717,65 @@ class AppDelegate: FlutterAppDelegate {
     )
     find.target = self
     menu.addItem(find)
+
+    item.submenu = menu
+    return item
+  }
+
+  /// 「显示」菜单：列表密度 / 网格大小（浏览类偏好，带勾选）。
+  ///
+  /// 与「前往」分开是 Finder 的 View / Go 组合：这里只放「怎么显示」，
+  /// 跳转类入口一律在「前往」。
+  private func viewMenuItem() -> NSMenuItem {
+    let title = NSLocalizedString("menu.view", comment: "View")
+    let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+    let menu = NSMenu(title: title)
+
+    let densityItem = NSMenuItem(
+      title: NSLocalizedString("menu.listDensity", comment: "List Density"),
+      action: nil,
+      keyEquivalent: ""
+    )
+    let densityMenu = NSMenu(title: densityItem.title)
+    for (key, value) in [
+      ("menu.densityComfortable", "comfortable"),
+      ("menu.densityCompact", "compact"),
+    ] {
+      let entry = NSMenuItem(
+        title: NSLocalizedString(key, comment: "List density"),
+        action: #selector(listDensityTapped(_:)),
+        keyEquivalent: ""
+      )
+      entry.representedObject = value
+      entry.target = self
+      densityMenu.addItem(entry)
+    }
+    densityItem.submenu = densityMenu
+    menu.addItem(densityItem)
+
+    let gridItem = NSMenuItem(
+      title: NSLocalizedString("menu.gridSize", comment: "Grid Size"),
+      action: nil,
+      keyEquivalent: ""
+    )
+    let gridMenu = NSMenu(title: gridItem.title)
+    for (key, value) in [
+      ("menu.gridSmall", "small"),
+      ("menu.gridMedium", "medium"),
+      ("menu.gridLarge", "large"),
+      ("menu.gridExtraLarge", "extraLarge"),
+    ] {
+      let entry = NSMenuItem(
+        title: NSLocalizedString(key, comment: "Grid size"),
+        action: #selector(gridSizeTapped(_:)),
+        keyEquivalent: ""
+      )
+      entry.representedObject = value
+      entry.target = self
+      gridMenu.addItem(entry)
+    }
+    gridItem.submenu = gridMenu
+    menu.addItem(gridItem)
 
     item.submenu = menu
     return item

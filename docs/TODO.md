@@ -80,7 +80,9 @@
 ### Phase 4 — Windows 最小集
 - `windows/runner/win32_window.cpp` `MessageHandler` 处理 `WM_GETMINMAXINFO` → `ptMinTrackSize = (640,520)×DPI`（对齐 macOS `contentMinSize`）
 - `windows/runner/Runner.rc` 显示名已是 `0x4D`（2026-09-17 核验，无需改动）
-- `lib/core/constants/layout.dart` `_default` 核验 `pageToolbarHeight=62` vs `topInset32+content80=112` 不一致（预存问题，Windows 调试时按需调整）
+- ✅ `layout.dart` 的 `pageToolbarHeight=62` 漂移（2026-12-05 关闭）：该字段从未被读取，
+  已整体删除 —— 总高唯一出处 = `pageToolbarTopInset + pageToolbarContentHeight`。
+- Windows 侧 `detailTopBarHeight`（现与 macOS 同为 52）、侧栏宽度（90）等在真机调试时再定。
 - 验证：Windows 机器 `flutter build windows` + 运行，窗口最小 640×520
 
 ### Phase 5 — Windows SMTC（系统媒体控制，对标 macOS 媒体键/Now Playing）
@@ -152,3 +154,74 @@
   `NSWorkspace.shared.activateFileViewerSelecting` 通道。
 - **独立窗口**：Flutter 仍无官方桌面多窗口 API；迁移约束已写进
   `docs/UI-Rules.md` §18（入口只传 songId、DTO 可序列化、View 不碰服务）。
+
+## 6. UI 待办（2026-12-05 登记，来自界面复盘）
+
+> 均已确认**未实现**。按建议顺序排列；每项做完在 `CHANGELOG` + `UI-Rules` 同提交。
+
+### 6.1 超宽窗口下侧栏展开（方案已定，未实现）
+
+- **形态**：`NavigationRail(extended: true)`（M3 扩展态：图标 + 常显文字，行高 56）。
+- **触发**：纯按窗口宽度自动切换，**不加手动开关**。`≥ 1600` 展开、`< 1560` 收起
+  （40pt 回差，拖窗口停在断点附近不来回翻）。
+- **宽度**：展开 **220**；收起仍用 `layoutConfig.sidebarWidth`（90）。
+- **常量位置**：`lib/core/constants/layout.dart` 末尾（跨平台同值，不进
+  `PlatformLayoutConfig`）：`kSidebarExpandedWidth` / `kSidebarExpandBreakpoint` /
+  `kSidebarCollapseBreakpoint`。
+- **实现要点**：
+  - `_expanded` 在 `didChangeDependencies` 里按 `MediaQuery.sizeOf(context).width`
+    赋值（不要 build 里 setState）；
+  - `extended` 与 `labelType` **必须一起切**（`extended == true` 时 `labelType`
+    只能是 `none`，框架断言）；
+  - **展开态不包 tooltip**（标签常显，再弹是噪音，也会让读屏念两遍）——
+    `_railIcon` 按 `_expanded || item == _selected` 跳过；
+  - `leading` 品牌行：展开时换小图标（22）+ `0x4D` 字标，收起保持 32 图标；
+  - **不要给宽度做逐帧动画**（内容区每帧重排），断点即时切换。
+- **不受影响**：`sidebarTopInset` 仍 52（红绿灯原生定位）；详情页/播放页是独立路由，
+  `detailTopBarLeftInset` 等不随侧栏变化。
+- **测试**：超宽窗口 → `rail.extended == true`、宽度 220、无 tooltip、未选中项标签可见；
+  断点回差（1600→1580 不收，1500 才收）。
+
+### 6.2 拖拽导入（未实现）
+
+- 窗口级 `DragTarget`：拖文件夹进窗口 = 加入曲库并扫描；拖 `.m3u/.m3u8` 到播放列表页
+  = 走现有 `importM3uFromFile`。空态补一句「也可以把文件夹拖进来」。
+- 注意沙盒：拖入路径同样要 `createBookmark` 才能持久访问（复用 `_pickFolder` 的收尾）。
+
+### 6.3 网格卡片的「正在播放」标识（未实现）
+
+- `CoverCard` 没有 `isCurrent` 概念；正在播的专辑/播放列表在网格里看不出来。
+- 建议：封面角标（小等化器或圆点）或底部 2px 进度细条；只用颜色/透明，不引入 blur。
+
+### 6.4 迷你底栏 hover 浮出「喜欢 / 队列」（未实现）
+
+- `NowPlayingBar` 目前只有上一首/播放/下一首；hover（或键盘聚焦）时浮出喜欢与队列入口，
+  隐藏态 `IgnorePointer` + `ExcludeFocus`。
+
+### 6.5 歌词工具条键盘可达（未实现）
+
+- 工具条仍只随 hover 显示，隐藏态 `ExcludeFocus` → 纯键盘用户进不去。
+- 建议：歌词区获得焦点（`Focus` 的 `onFocusChange`）时同样展开，与 `_hovering` 并进
+  `_syncToolbarVisible`。
+
+### 6.6 专辑页 / 歌手页的排序入口（未实现）
+
+- 目前只有音乐库有 `SongSortOrder` 菜单；「按我的语言秩序排」是卖点，值得在
+  专辑详情 / 歌手详情也暴露（至少「按音轨」「按标题」两档）。
+
+### 6.7 骨架屏 / Loading 统一（未实现）
+
+- 12 处裸 `CircularProgressIndicator`（专辑/歌手/播放列表/收藏/详情页…），
+  建议统一成一种占位形态（骨架或至少同一个加载组件）。
+
+### 6.8 视觉打磨（未实现）
+
+- 左缘节奏：工具栏 24 / 列表 16 / 详情块 40 / hero 名字 26 —— 需要先定基准。
+- 音乐库顶部文件夹行显示绝对路径（`/Users/…/Music/花たん`）：改 `basename` + tooltip 全路径，
+  并把文件夹管理收进设置或工具栏 popover（整块最多占 160px）。
+
+### 6.9 宽窗口列视图（未实现，L）
+
+- 音乐库在 ≥1200 宽时给 `# / 标题 / 歌手 / 专辑 / 时长` 表头 + 点表头排序。
+- 需要先决定它和现有 `SongTile` 行高/密度、`IndexScrollbar`、右键菜单的关系。
+

@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../core/constants/list_density.dart';
+import '../../core/constants/layout.dart';
+import '../../core/constants/grid_size.dart';
 import '../../core/models/accent_color.dart';
 import '../../core/services/album_art_cache_service.dart';
 import '../../core/services/service_locator.dart';
@@ -51,6 +53,9 @@ class _SettingsPageState extends State<SettingsPage> {
   /// 歌曲列表显示密度（启动时从设置读取，默认舒适档）。
   ListDensity _listDensity = ListDensity.comfortable;
 
+  /// 封面网格尺寸档位（启动时从设置读取，默认中档）。
+  GridSize _gridSize = GridSize.medium;
+
   /// 睡眠定时「到点先播完当前曲」开关（启动时从设置读取，默认关）。
   bool _sleepTimerFinishCurrentTrack = false;
 
@@ -75,6 +80,7 @@ class _SettingsPageState extends State<SettingsPage> {
       _accent = ServiceLocator.settings.accentColor;
       _nowPlayingBarFill = ServiceLocator.settings.nowPlayingBarFill;
       _listDensity = ServiceLocator.settings.listDensity;
+      _gridSize = ServiceLocator.settings.gridSize;
       _sleepTimerFinishCurrentTrack =
           ServiceLocator.settings.sleepTimerFinishCurrentTrack;
       _showPlaybackNotification =
@@ -159,10 +165,7 @@ class _SettingsPageState extends State<SettingsPage> {
   };
 
   /// 列表密度 → 展示文案。
-  String _listDensityLabel(ListDensity density) => switch (density) {
-    ListDensity.comfortable => context.l10n.listDensityComfortable,
-    ListDensity.compact => context.l10n.listDensityCompact,
-  };
+  String _listDensityLabel(ListDensity density) => density.label(context.l10n);
 
   /// 列表密度 → 图标（分段按钮窄版用）。
   IconData _listDensityIcon(ListDensity density) => switch (density) {
@@ -174,6 +177,23 @@ class _SettingsPageState extends State<SettingsPage> {
   void _setListDensity(ListDensity density) {
     setState(() => _listDensity = density);
     ServiceLocator.settings.setListDensity(density);
+  }
+
+  /// 网格尺寸 → 展示文案。
+  String _gridSizeLabel(GridSize size) => size.label(context.l10n);
+
+  /// 网格尺寸 → 图标（分段按钮窄版用）。
+  IconData _gridSizeIcon(GridSize size) => switch (size) {
+    GridSize.small => Icons.apps,
+    GridSize.medium => Icons.grid_view,
+    GridSize.large => Icons.view_module,
+    GridSize.extraLarge => Icons.crop_square,
+  };
+
+  /// 切换网格尺寸（UI 状态 + 写盘；网格通过 gridSizeNotifier 局部重建）。
+  void _setGridSize(GridSize size) {
+    setState(() => _gridSize = size);
+    ServiceLocator.settings.setGridSize(size);
   }
 
   /// 切换界面语言（UI 状态 + 写盘；MaterialApp 监听 localeNotifier 重建）。
@@ -316,7 +336,7 @@ class _SettingsPageState extends State<SettingsPage> {
         ServiceLocator.isReady &&
         ServiceLocator.settings.musicFolders.isNotEmpty;
     return Card(
-      margin: const EdgeInsets.symmetric(horizontal: 24),
+      margin: const EdgeInsets.symmetric(horizontal: kPageInset),
       elevation: 0,
       color: Colors.transparent,
       surfaceTintColor: Colors.transparent,
@@ -346,7 +366,7 @@ class _SettingsPageState extends State<SettingsPage> {
   Widget _buildPlaybackCard() {
     final l10n = context.l10n;
     return Card(
-      margin: const EdgeInsets.symmetric(horizontal: 24),
+      margin: const EdgeInsets.symmetric(horizontal: kPageInset),
       elevation: 0,
       color: Colors.transparent,
       surfaceTintColor: Colors.transparent,
@@ -541,7 +561,7 @@ class _SettingsPageState extends State<SettingsPage> {
     final theme = Theme.of(context);
     final chevronColor = theme.colorScheme.onSurfaceVariant;
     return Card(
-      margin: const EdgeInsets.symmetric(horizontal: 24),
+      margin: const EdgeInsets.symmetric(horizontal: kPageInset),
       elevation: 0,
       color: Colors.transparent,
       surfaceTintColor: Colors.transparent,
@@ -593,6 +613,41 @@ class _SettingsPageState extends State<SettingsPage> {
             },
           ),
           _buildAccentRow(theme),
+          // 网格大小：只影响专辑 / 播放列表的封面网格，不影响列表与歌手轨道。
+          LayoutBuilder(
+            builder: (context, constraints) {
+              // 与主题行同一断点：放不下文字版分段的宽度收成图标 + tooltip。
+              final compact = constraints.maxWidth < 590;
+              return OptionRow(
+                icon: Icons.grid_on,
+                title: context.l10n.settingsGridSizeTitle,
+                subtitle: context.l10n.settingsGridSizeSubtitle,
+                trailing: ShrinkableTrailing(
+                  child: SegmentedButton<GridSize>(
+                    showSelectedIcon: false,
+                    segments: [
+                      for (final size in GridSize.values)
+                        if (compact)
+                          ButtonSegment(
+                            value: size,
+                            icon: Icon(_gridSizeIcon(size)),
+                            tooltip: _gridSizeLabel(size),
+                          )
+                        else
+                          ButtonSegment(
+                            value: size,
+                            icon: Icon(_gridSizeIcon(size)),
+                            label: Text(_gridSizeLabel(size)),
+                          ),
+                    ],
+                    selected: {_gridSize},
+                    onSelectionChanged: (selection) =>
+                        _setGridSize(selection.first),
+                  ),
+                ),
+              );
+            },
+          ),
           // 列表密度：只影响歌曲/实体列表，不影响设置页行高与播放队列。
           LayoutBuilder(
             builder: (context, constraints) {
@@ -724,7 +779,7 @@ class _SettingsPageState extends State<SettingsPage> {
     final l10n = context.l10n;
     final chevronColor = theme.colorScheme.onSurfaceVariant;
     return Card(
-      margin: const EdgeInsets.symmetric(horizontal: 24),
+      margin: const EdgeInsets.symmetric(horizontal: kPageInset),
       elevation: 0,
       color: Colors.transparent,
       surfaceTintColor: Colors.transparent,

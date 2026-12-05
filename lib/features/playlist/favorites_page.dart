@@ -7,6 +7,7 @@ import '../../core/services/service_locator.dart';
 import '../../core/utils/duration_format.dart';
 import '../../core/utils/logger.dart';
 import '../../l10n/l10n.dart';
+import '../../widgets/loading_state.dart';
 import '../../widgets/detail_header.dart';
 import '../../widgets/list_density_builder.dart';
 import '../../widgets/detail_top_bar.dart';
@@ -88,7 +89,7 @@ class _FavoritesPageState extends State<FavoritesPage> {
         listenable: player.uiListenable,
         builder: (context, _) {
           if (_loading) {
-            return const Center(child: CircularProgressIndicator());
+            return const LoadingState();
           }
           return Column(
             children: [

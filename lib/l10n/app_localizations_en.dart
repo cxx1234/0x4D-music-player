@@ -300,7 +300,26 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsListDensitySubtitle =>
-      'Applies to the library, artists, favorites and playlists';
+      'Row height for song and artist lists';
+
+  @override
+  String get settingsGridSizeTitle => 'Grid size';
+
+  @override
+  String get settingsGridSizeSubtitle =>
+      'Cover grid on the album and playlist pages';
+
+  @override
+  String get gridSizeSmall => 'Small';
+
+  @override
+  String get gridSizeMedium => 'Medium';
+
+  @override
+  String get gridSizeLarge => 'Large';
+
+  @override
+  String get gridSizeExtraLarge => 'Extra large';
 
   @override
   String get listDensityComfortable => 'Comfortable';

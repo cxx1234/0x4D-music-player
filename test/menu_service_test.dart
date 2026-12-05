@@ -69,6 +69,19 @@ void main() {
         );
   }
 
+  test('「显示」子项：列表密度 / 网格大小回调拿到档位名', () async {
+    String? density;
+    String? grid;
+    menu.onSelectListDensity = (value) => density = value;
+    menu.onSelectGridSize = (value) => grid = value;
+
+    await sendMenuAction('setListDensity', 'compact');
+    await sendMenuAction('setGridSize', 'extraLarge');
+
+    expect(density, 'compact');
+    expect(grid, 'extraLarge');
+  });
+
   test('原生菜单设定分钟数（int）→ 启动倒计时', () async {
     await sendMenuAction('sleepTimer', 30);
     expect(sleepTimer.mode, SleepTimerMode.duration);

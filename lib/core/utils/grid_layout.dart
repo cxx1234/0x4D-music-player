@@ -14,6 +14,7 @@ class SliverGridDelegateWithClampedExtent extends SliverGridDelegate {
     this.mainAxisSpacing = 0,
     this.crossAxisSpacing = 0,
     this.childAspectRatio = 1,
+    this.mainAxisExtentExtra = 0,
   }) : assert(maxCrossAxisExtent > 0),
        assert(minCrossAxisCount > 0),
        assert(maxCrossAxisCount >= minCrossAxisCount);
@@ -36,6 +37,13 @@ class SliverGridDelegateWithClampedExtent extends SliverGridDelegate {
   /// 每格宽高比（宽 / 高）。
   final double childAspectRatio;
 
+  /// 主轴方向上额外增加的高度（逻辑像素），`0` = 不额外加。
+  ///
+  /// 给「封面按宽取方形 + 下面固定高文字块」的卡片网格用：`childAspectRatio: 1`
+  /// 配 `mainAxisExtentExtra: CoverCard.kCaptionHeight`，格子高 = 格宽 + 文字高，
+  /// 封面区域正好是 1:1，不会再被拉高去裁图（详情见 `docs/UI-Rules.md` §4.3）。
+  final double mainAxisExtentExtra;
+
   @override
   SliverGridLayout getLayout(SliverConstraints constraints) {
     final crossAxisCount = (constraints.crossAxisExtent / maxCrossAxisExtent)
@@ -47,7 +55,8 @@ class SliverGridDelegateWithClampedExtent extends SliverGridDelegate {
         (constraints.crossAxisExtent -
             crossAxisSpacing * (crossAxisCount - 1)) /
         crossAxisCount;
-    final tileMainAxisExtent = tileCrossAxisExtent / childAspectRatio;
+    final tileMainAxisExtent =
+        tileCrossAxisExtent / childAspectRatio + mainAxisExtentExtra;
     return SliverGridRegularTileLayout(
       crossAxisCount: crossAxisCount,
       mainAxisStride: tileMainAxisExtent + mainAxisSpacing,
@@ -65,6 +74,7 @@ class SliverGridDelegateWithClampedExtent extends SliverGridDelegate {
         oldDelegate.maxCrossAxisCount != maxCrossAxisCount ||
         oldDelegate.mainAxisSpacing != mainAxisSpacing ||
         oldDelegate.crossAxisSpacing != crossAxisSpacing ||
-        oldDelegate.childAspectRatio != childAspectRatio;
+        oldDelegate.childAspectRatio != childAspectRatio ||
+        oldDelegate.mainAxisExtentExtra != mainAxisExtentExtra;
   }
 }

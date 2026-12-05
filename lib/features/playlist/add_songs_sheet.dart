@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/database/database.dart';
 import '../../core/services/service_locator.dart';
 import '../../l10n/l10n.dart';
+import '../../widgets/loading_state.dart';
 import '../../widgets/cached_album_art.dart';
 
 /// 打开"添加歌曲到播放列表"的底部弹层，返回实际添加数量（可为 0）。
@@ -112,7 +113,7 @@ class _AddSongsSheetState extends State<AddSongsSheet> {
             ),
             Expanded(
               child: _loading
-                  ? const Center(child: CircularProgressIndicator())
+                  ? const LoadingState()
                   : _filtered.isEmpty
                   ? Center(
                       child: Text(

@@ -6,6 +6,8 @@ import 'package:flutter/material.dart';
 import 'router.dart';
 import 'startup_error_page.dart';
 import 'theme.dart';
+import '../core/constants/grid_size.dart';
+import '../core/constants/list_density.dart';
 import '../core/models/accent_color.dart';
 import '../core/navigation/back_navigation.dart';
 import '../core/navigation/route_observer.dart';
@@ -252,6 +254,19 @@ class _AppState extends State<App>
         menu.openNowPlaying = () => unawaited(_openPlayer());
         // 前往 ›「返回」(⌘[)。
         menu.goBack = _goBack;
+        // 显示 › 列表密度 / 网格大小（写盘走 SettingsService，网格自行订阅）。
+        menu.onSelectListDensity = (name) =>
+            ServiceLocator.settings.setListDensity(ListDensity.fromName(name));
+        menu.onSelectGridSize = (name) =>
+            ServiceLocator.settings.setGridSize(GridSize.fromName(name));
+        // 重试路径可能再次执行，先移除避免重复挂监听（同 localeNotifier）。
+        ServiceLocator.settings.listDensityNotifier
+          ..removeListener(_pushBrowsingPrefsToMenu)
+          ..addListener(_pushBrowsingPrefsToMenu);
+        ServiceLocator.settings.gridSizeNotifier
+          ..removeListener(_pushBrowsingPrefsToMenu)
+          ..addListener(_pushBrowsingPrefsToMenu);
+        _pushBrowsingPrefsToMenu();
       }
       // 点击切歌通知横幅 → 打开「正在播放」页（core 不反向依赖 features，
       // 回调由此注入，与上述 MenuService 的注入方式一致）。
@@ -270,6 +285,16 @@ class _AppState extends State<App>
     ServiceLocator.resetInitialization();
     setState(() => _startupError = null);
     _initializeServices();
+  }
+
+  /// 列表密度 / 网格大小变化 → 原生「显示」菜单打勾（仅 macOS 有菜单服务）。
+  void _pushBrowsingPrefsToMenu() {
+    if (!ServiceLocator.isReady) return;
+    final settings = ServiceLocator.settings;
+    ServiceLocator.menu.setBrowsingPrefs(
+      listDensity: settings.listDensity.name,
+      gridSize: settings.gridSize.name,
+    );
   }
 
   /// 路由栈能不能退 → 原生「前往 › 返回」是否可点（仅 macOS 有菜单服务）。
@@ -297,6 +322,12 @@ class _AppState extends State<App>
   void dispose() {
     if (ServiceLocator.isReady) {
       ServiceLocator.settings.localeNotifier.removeListener(_onLocaleChanged);
+      ServiceLocator.settings.listDensityNotifier.removeListener(
+        _pushBrowsingPrefsToMenu,
+      );
+      ServiceLocator.settings.gridSizeNotifier.removeListener(
+        _pushBrowsingPrefsToMenu,
+      );
     }
     _shellController.tab.removeListener(_onTabChangedForMenu);
     WidgetsBinding.instance.removeObserver(this);

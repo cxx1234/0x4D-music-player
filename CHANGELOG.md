@@ -5,6 +5,49 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- Loading states are consistent again. A shared `LoadingState` (24px, 2px stroke,
+  fades in after 120ms so quick queries no longer flash) replaces the bare
+  spinners on detail pages, favorites, the log page and the add-songs sheet, and
+  the library, album, artist and playlist pages keep their toolbar while loading
+  and show a skeleton in the content area instead. The skeletons reuse the real
+  row height, density and grid size, so nothing jumps when the data arrives.
+- The cover grid size is now reachable without opening Settings: an icon in the
+  album and playlist toolbars opens the four tiers with the current one checked,
+  and macOS gained a View menu holding both "List Density" and "Grid Size"
+  submenus (checked on the active value). All three places read and write the
+  same setting.
+- Settings › Appearance gained a "Grid size" choice (Small / Medium / Large /
+  Extra large) for the album and playlist cover grids. Medium is the previous
+  fixed 260pt cell, so nothing changes on upgrade; Small fits about one more
+  column on a 1440 window, Large and Extra large trade columns for bigger
+  artwork. Each tier also raises the cover decode size (up to 460pt), which the
+  grids used to clamp at 256pt, so large cells no longer look soft.
+
+### Changed
+- The album and playlist cover grids start 16 below the toolbar divider, matching the
+  left and right insets. Grid cards have no internal padding, so the previous 8 read
+  as a visibly smaller gap than the sides.
+- Page chrome and content now share one left inset (16). Page titles, the actions
+  on their right, the scan banners and the Settings cards used to sit at 24 while
+  lists and grids started at 16, so everything above the content was indented by
+  another 8px. The detail header (40) and the artist hero name (26) keep their
+  own insets on purpose.
+- Cards carry a 1px `outlineVariant` border at 60% opacity. In the dark theme the
+  card fill sits only one step above the page colour and the hairline drop shadow
+  is invisible, so the border is what keeps the grid, the favorites card and the
+  library folder rows from melting into the background. It is painted as a
+  foreground decoration, so an opaque cover no longer hides its inner half or
+  leaves dark notches at the rounded corners.
+- Album and playlist grid covers are square again. Grid cells are now sized as
+  "cell width + caption height" (`CoverCard.kCaptionHeight`), so the square
+  artwork is no longer scaled to a slightly taller box and cropped left and
+  right; the previous fixed 0.76 aspect ratio cut 2-5% of the cover's width,
+  more so in wider columns. Larger system text sizes let the caption grow and
+  shrink the cover instead of overflowing the cell.
+
 ## [0.5.9] - 2026-12-05
 
 ### Added

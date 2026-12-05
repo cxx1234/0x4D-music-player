@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../core/constants/layout.dart';
 import '../../core/models/lyric_distance_blur_level.dart';
 import '../../core/models/lyric_effect_strength.dart';
 import '../../core/models/lyric_line_transition_style.dart';
@@ -176,7 +177,7 @@ class _LyricsSettingsPageState extends State<LyricsSettingsPage> {
 
   Widget _buildTextCard() {
     return Card(
-      margin: const EdgeInsets.symmetric(horizontal: 24),
+      margin: const EdgeInsets.symmetric(horizontal: kPageInset),
       elevation: 0,
       color: Colors.transparent,
       surfaceTintColor: Colors.transparent,
@@ -237,7 +238,7 @@ class _LyricsSettingsPageState extends State<LyricsSettingsPage> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Card(
-          margin: const EdgeInsets.symmetric(horizontal: 24),
+          margin: const EdgeInsets.symmetric(horizontal: kPageInset),
           elevation: 0,
           color: Colors.transparent,
           surfaceTintColor: Colors.transparent,
@@ -308,7 +309,7 @@ class _LyricsSettingsPageState extends State<LyricsSettingsPage> {
   Widget _buildTransitionCard(ThemeData theme) {
     final muted = theme.colorScheme.onSurfaceVariant;
     return Card(
-      margin: const EdgeInsets.symmetric(horizontal: 24),
+      margin: const EdgeInsets.symmetric(horizontal: kPageInset),
       elevation: 0,
       color: Colors.transparent,
       surfaceTintColor: Colors.transparent,
@@ -386,7 +387,7 @@ class _LyricsSettingsPageState extends State<LyricsSettingsPage> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Card(
-          margin: const EdgeInsets.symmetric(horizontal: 24),
+          margin: const EdgeInsets.symmetric(horizontal: kPageInset),
           elevation: 0,
           color: Colors.transparent,
           surfaceTintColor: Colors.transparent,
@@ -418,7 +419,7 @@ class _LyricsSettingsPageState extends State<LyricsSettingsPage> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Card(
-          margin: const EdgeInsets.symmetric(horizontal: 24),
+          margin: const EdgeInsets.symmetric(horizontal: kPageInset),
           elevation: 0,
           color: Colors.transparent,
           surfaceTintColor: Colors.transparent,
@@ -456,7 +457,7 @@ class _LyricsSettingsPageState extends State<LyricsSettingsPage> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Card(
-          margin: const EdgeInsets.symmetric(horizontal: 24),
+          margin: const EdgeInsets.symmetric(horizontal: kPageInset),
           elevation: 0,
           color: Colors.transparent,
           surfaceTintColor: Colors.transparent,

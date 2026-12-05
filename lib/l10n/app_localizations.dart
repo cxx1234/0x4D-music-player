@@ -653,8 +653,44 @@ abstract class AppLocalizations {
   /// Settings row subtitle; names the lists the setting applies to.
   ///
   /// In en, this message translates to:
-  /// **'Applies to the library, artists, favorites and playlists'**
+  /// **'Row height for song and artist lists'**
   String get settingsListDensitySubtitle;
+
+  /// Settings row title (Appearance section); the cover grid on the album and playlist pages.
+  ///
+  /// In en, this message translates to:
+  /// **'Grid size'**
+  String get settingsGridSizeTitle;
+
+  /// Settings row subtitle; names the pages the cover grid size applies to.
+  ///
+  /// In en, this message translates to:
+  /// **'Cover grid on the album and playlist pages'**
+  String get settingsGridSizeSubtitle;
+
+  /// No description provided for @gridSizeSmall.
+  ///
+  /// In en, this message translates to:
+  /// **'Small'**
+  String get gridSizeSmall;
+
+  /// No description provided for @gridSizeMedium.
+  ///
+  /// In en, this message translates to:
+  /// **'Medium'**
+  String get gridSizeMedium;
+
+  /// No description provided for @gridSizeLarge.
+  ///
+  /// In en, this message translates to:
+  /// **'Large'**
+  String get gridSizeLarge;
+
+  /// No description provided for @gridSizeExtraLarge.
+  ///
+  /// In en, this message translates to:
+  /// **'Extra large'**
+  String get gridSizeExtraLarge;
 
   /// List density option: two-line rows.
   ///

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:txvziwm/app/theme.dart';
+import 'package:txvziwm/core/constants/grid_size.dart';
 import 'package:txvziwm/features/settings/settings_page.dart';
 import 'package:txvziwm/features/settings/widgets/option_row.dart';
 
@@ -39,6 +40,14 @@ void main() {
     // 文字区仍保留保底宽度，不会被右槽吃光。
     final text = tester.getRect(find.byType(OptionRowText).first);
     expect(text.width, greaterThanOrEqualTo(OptionRow.kMinTextWidth - 0.5));
+  });
+
+  testWidgets('英文：「网格大小」四个分段也保持自然尺寸、不溢出', (tester) async {
+    await pumpSettings(tester, const Locale('en'));
+
+    final seg = tester.getRect(find.byType(SegmentedButton<GridSize>));
+    expect(seg.height, greaterThanOrEqualTo(40));
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('中文：宽窗口下同样保持自然尺寸', (tester) async {

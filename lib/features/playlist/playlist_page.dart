@@ -5,6 +5,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:path/path.dart' as p;
 
+import '../../core/constants/layout.dart';
 import '../../core/constants/motion.dart';
 import '../../core/database/database.dart';
 import '../../core/services/service_locator.dart';
@@ -16,9 +17,12 @@ import '../../l10n/l10n.dart';
 import '../../widgets/card_surface.dart';
 import '../../widgets/context_menu.dart';
 import '../../widgets/cover_card.dart';
+import '../../widgets/grid_size_builder.dart';
+import '../../widgets/grid_size_button.dart';
 import '../../widgets/morph_menu.dart';
 import '../../widgets/page_toolbar.dart';
 import '../../widgets/search_empty_state.dart';
+import '../../widgets/skeletons.dart';
 import '../../widgets/toolbar_search_field.dart';
 import '../shell/shell_controller.dart';
 import 'favorites_page.dart';
@@ -505,21 +509,20 @@ class _PlaylistPageState extends State<PlaylistPage> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-
-    if (_viewModel.loading) {
-      return const Center(child: CircularProgressIndicator());
-    }
-
+    final loading = _viewModel.loading;
     final playlists = _filteredPlaylists;
 
     return Column(
       children: [
-        _buildAppBar(playlists.length),
+        // 加载中保留标题栏，只把内容区换成骨架。
+        _buildAppBar(loading ? null : playlists.length),
         const Divider(height: 1),
         Expanded(
           // “我的收藏”入口始终展示（即使无任何列表/收藏也是空态入口）；
           // 仅搜索模式下隐藏收藏卡片，按匹配结果展示。
-          child: _searchActive
+          child: loading
+              ? const GridSkeleton()
+              : _searchActive
               ? (playlists.isEmpty
                     ? SearchEmptyState(query: _query)
                     : _buildContent(theme, playlists))
@@ -529,12 +532,14 @@ class _PlaylistPageState extends State<PlaylistPage> {
     );
   }
 
-  Widget _buildAppBar(int count) {
+  Widget _buildAppBar(int? count) {
     return PageToolbar(
       title: context.l10n.playlistTitle,
-      subtitle: _searchActive
-          ? context.l10n.playlistMatch(count)
-          : context.l10n.playlistCount(count),
+      subtitle: count == null
+          ? null
+          : (_searchActive
+                ? context.l10n.playlistMatch(count)
+                : context.l10n.playlistCount(count)),
       actions: _searchActive
           ? [
               ToolbarSearchField(
@@ -550,6 +555,7 @@ class _PlaylistPageState extends State<PlaylistPage> {
                 tooltip: context.l10n.playlistNew,
                 onPressed: _createPlaylist,
               ),
+              const GridSizeButton(),
               IconButton(
                 icon: const Icon(Icons.search),
                 tooltip: context.l10n.commonSearch,
@@ -578,7 +584,7 @@ class _PlaylistPageState extends State<PlaylistPage> {
   Widget _buildEmptyState(ThemeData theme) {
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
+      padding: const EdgeInsets.symmetric(horizontal: kPageInset, vertical: 32),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -635,45 +641,57 @@ class _PlaylistPageState extends State<PlaylistPage> {
               ),
             ),
           ),
-          SliverPadding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-            sliver: SliverGrid(
-              gridDelegate: const SliverGridDelegateWithClampedExtent(
-                maxCrossAxisExtent: 260,
-                minCrossAxisCount: 2,
-                maxCrossAxisCount: 8,
-                mainAxisSpacing: 16,
-                crossAxisSpacing: 16,
-                childAspectRatio: 0.76,
+          // 网格尺寸变化只重建这一棵子树（保活页是缓存实例，见 Pitfalls C21）。
+          GridSizeBuilder(
+            builder: (context, gridSize) => SliverPadding(
+              padding: const EdgeInsets.fromLTRB(
+                kContentInset,
+                0,
+                kContentInset,
+                16,
               ),
-              delegate: SliverChildBuilderDelegate((context, index) {
-                final playlist = playlists[index];
-                // Builder 提供卡片自身的 context，findRenderObject 才能取到卡片
-                // RenderBox（itemBuilder 的 context 会解析到 RenderSliverGrid）。
-                return Builder(
-                  builder: (cardContext) => CoverCard(
-                    cover: PlaylistCover(
-                      playlistId: playlist.id,
-                      size: double.infinity,
-                      borderRadius: 0,
-                      revision: _viewModel.songCountFor(playlist),
+              sliver: SliverGrid(
+                gridDelegate: SliverGridDelegateWithClampedExtent(
+                  maxCrossAxisExtent: gridSize.maxCrossAxisExtent,
+                  minCrossAxisCount: 2,
+                  maxCrossAxisCount: gridSize.maxCrossAxisCount,
+                  mainAxisSpacing: 24,
+                  crossAxisSpacing: 24,
+                  // 封面按宽取方形，下面固定高文字块 —— 见 CoverCard.kCaptionHeight。
+                  childAspectRatio: 1,
+                  mainAxisExtentExtra: CoverCard.kCaptionHeight,
+                ),
+                delegate: SliverChildBuilderDelegate((context, index) {
+                  final playlist = playlists[index];
+                  // Builder 提供卡片自身的 context，findRenderObject 才能取到卡片
+                  // RenderBox（itemBuilder 的 context 会解析到 RenderSliverGrid）。
+                  return Builder(
+                    builder: (cardContext) => CoverCard(
+                      cover: PlaylistCover(
+                        playlistId: playlist.id,
+                        size: double.infinity,
+                        borderRadius: 0,
+                        revision: _viewModel.songCountFor(playlist),
+                        decodeSizeHint: gridSize.maxCrossAxisExtent,
+                      ),
+                      title: playlist.name,
+                      subtitle: context.l10n.albumSongCount(
+                        _viewModel.songCountFor(playlist),
+                      ),
+                      onTap: () => _openDetail(playlist),
+                      onLongPress: () =>
+                          _showPlaylistMenu(playlist, cardContext),
+                      // 右键走同一个菜单：三种入口共用，位置与动画完全一致。
+                      onSecondaryTap: (ctx) => _showPlaylistMenu(playlist, ctx),
+                      // 悬停动作（桌面）：中央播放按钮 + 右下角三点；三点与长按、
+                      // 右键共用一个菜单，锚点都是整张卡片，弹出来的动画完全一样。
+                      onPlay: () => _playPlaylist(playlist),
+                      playTooltip: context.l10n.playerPlay,
+                      onMore: () => _showPlaylistMenu(playlist, cardContext),
                     ),
-                    title: playlist.name,
-                    subtitle: context.l10n.albumSongCount(
-                      _viewModel.songCountFor(playlist),
-                    ),
-                    onTap: () => _openDetail(playlist),
-                    onLongPress: () => _showPlaylistMenu(playlist, cardContext),
-                    // 右键走同一个菜单：三种入口共用，位置与动画完全一致。
-                    onSecondaryTap: (ctx) => _showPlaylistMenu(playlist, ctx),
-                    // 悬停动作（桌面）：中央播放按钮 + 右下角三点；三点与长按、
-                    // 右键共用一个菜单，锚点都是整张卡片，弹出来的动画完全一样。
-                    onPlay: () => _playPlaylist(playlist),
-                    playTooltip: context.l10n.playerPlay,
-                    onMore: () => _showPlaylistMenu(playlist, cardContext),
-                  ),
-                );
-              }, childCount: playlists.length),
+                  );
+                }, childCount: playlists.length),
+              ),
             ),
           ),
         ],

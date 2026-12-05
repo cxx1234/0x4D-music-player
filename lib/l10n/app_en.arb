@@ -373,10 +373,22 @@
   "@settingsListDensityTitle": {
     "description": "Settings row title (Appearance section)."
   },
-  "settingsListDensitySubtitle": "Applies to the library, artists, favorites and playlists",
+  "settingsListDensitySubtitle": "Row height for song and artist lists",
   "@settingsListDensitySubtitle": {
     "description": "Settings row subtitle; names the lists the setting applies to."
   },
+  "settingsGridSizeTitle": "Grid size",
+  "@settingsGridSizeTitle": {
+    "description": "Settings row title (Appearance section); the cover grid on the album and playlist pages."
+  },
+  "settingsGridSizeSubtitle": "Cover grid on the album and playlist pages",
+  "@settingsGridSizeSubtitle": {
+    "description": "Settings row subtitle; names the pages the cover grid size applies to."
+  },
+  "gridSizeSmall": "Small",
+  "gridSizeMedium": "Medium",
+  "gridSizeLarge": "Large",
+  "gridSizeExtraLarge": "Extra large",
   "listDensityComfortable": "Comfortable",
   "@listDensityComfortable": {
     "description": "List density option: two-line rows."

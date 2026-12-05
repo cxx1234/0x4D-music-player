@@ -12,12 +12,17 @@ class PlaylistCover extends StatefulWidget {
   /// 变化时触发封面重新加载（例如播放列表歌曲数变化后刷新封面）。
   final Object? revision;
 
+  /// 整张拼图的解码尺寸提示（逻辑像素，见 `CachedAlbumArt.decodeSizeHint`）；
+  /// 每格只有一半，内部会除以 2。null = 用组件默认值。
+  final double? decodeSizeHint;
+
   const PlaylistCover({
     super.key,
     required this.playlistId,
     this.size = 120,
     this.borderRadius = 12,
     this.revision,
+    this.decodeSizeHint,
   });
 
   @override
@@ -107,6 +112,9 @@ class _PlaylistCoverState extends State<PlaylistCover> {
                   hasEmbeddedArt: true,
                   size: double.infinity,
                   borderRadius: 0,
+                  decodeSizeHint: widget.decodeSizeHint == null
+                      ? null
+                      : widget.decodeSizeHint! / 2,
                 )
               : Container(color: theme.colorScheme.surfaceContainerHighest),
         ),

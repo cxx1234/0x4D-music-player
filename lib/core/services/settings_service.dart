@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import '../constants/grid_size.dart';
 import '../constants/list_density.dart';
 import '../database/song_sort_order.dart';
 import '../models/accent_color.dart';
@@ -95,6 +96,9 @@ class AppSettings {
   /// 歌曲列表显示密度（[ListDensity.name]：comfortable / compact）。
   final String listDensity;
 
+  /// 封面网格尺寸档位（[GridSize.name]：small / medium / large / extraLarge）。
+  final String gridSize;
+
   /// 睡眠定时到点后是否先播完当前曲目再停止。
   ///
   /// `false`（默认）= 到点立即淡出暂停；`true` = 到点后转为"播完当前曲目再停"。
@@ -127,6 +131,7 @@ class AppSettings {
     this.lyricSlideAlignment = 'left',
     this.nowPlayingBarFill = true,
     this.listDensity = 'comfortable',
+    this.gridSize = 'medium',
     this.sleepTimerFinishCurrentTrack = false,
     this.showPlaybackNotification = true,
   });
@@ -154,6 +159,7 @@ class AppSettings {
     'lyricSlideAlignment': lyricSlideAlignment,
     'nowPlayingBarFill': nowPlayingBarFill,
     'listDensity': listDensity,
+    'gridSize': gridSize,
     'sleepTimerFinishCurrentTrack': sleepTimerFinishCurrentTrack,
     'showPlaybackNotification': showPlaybackNotification,
   };
@@ -194,6 +200,7 @@ class AppSettings {
       lyricSlideAlignment: json['lyricSlideAlignment'] as String? ?? 'left',
       nowPlayingBarFill: json['nowPlayingBarFill'] as bool? ?? true,
       listDensity: json['listDensity'] as String? ?? 'comfortable',
+      gridSize: json['gridSize'] as String? ?? 'medium',
       sleepTimerFinishCurrentTrack:
           json['sleepTimerFinishCurrentTrack'] as bool? ?? false,
       // 旧版本写出的是 showTrackChangeNotification：读它兜底，老配置无需迁移。
@@ -224,6 +231,7 @@ class AppSettings {
     String? lyricSlideAlignment,
     bool? nowPlayingBarFill,
     String? listDensity,
+    String? gridSize,
     bool? sleepTimerFinishCurrentTrack,
     bool? showPlaybackNotification,
   }) {
@@ -248,6 +256,7 @@ class AppSettings {
       lyricSlideAlignment: lyricSlideAlignment ?? this.lyricSlideAlignment,
       nowPlayingBarFill: nowPlayingBarFill ?? this.nowPlayingBarFill,
       listDensity: listDensity ?? this.listDensity,
+      gridSize: gridSize ?? this.gridSize,
       sleepTimerFinishCurrentTrack:
           sleepTimerFinishCurrentTrack ?? this.sleepTimerFinishCurrentTrack,
       showPlaybackNotification:
@@ -457,6 +466,23 @@ class SettingsService {
     await _save();
   }
 
+  /// 封面网格尺寸档位（默认中档；老配置缺该键）。
+  GridSize get gridSize => GridSize.fromName(_settings.gridSize);
+
+  /// 网格尺寸变化通知：驱动专辑 / 播放列表网格**局部**重建（`GridSizeBuilder`）。
+  ///
+  /// 与 [listDensityNotifier] 同理，不能指望父级整树重建把新值传进保活页。
+  final ValueNotifier<GridSize> gridSizeNotifier = ValueNotifier<GridSize>(
+    GridSize.medium,
+  );
+
+  /// 持久化网格尺寸并广播变化。
+  Future<void> setGridSize(GridSize size) async {
+    _settings = _settings.copyWith(gridSize: size.name);
+    gridSizeNotifier.value = size;
+    await _save();
+  }
+
   Future<void> initialize() async {
     if (_initialized) return;
 
@@ -509,6 +535,9 @@ class SettingsService {
 
     // 同步列表密度（默认舒适档；老配置文件缺失该键时保持默认）。
     listDensityNotifier.value = listDensity;
+
+    // 同步网格尺寸（默认中档；老配置文件缺失该键时保持默认）。
+    gridSizeNotifier.value = gridSize;
 
     _initialized = true;
   }

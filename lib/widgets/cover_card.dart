@@ -68,6 +68,13 @@ Color _playChipColor(ColorScheme scheme, {double solid = 0}) {
 /// )
 /// ```
 class CoverCard extends StatefulWidget {
+  /// 卡片底部文字块高度（标题 + 副标题两行 + 上下各 8 内边距）。
+  ///
+  /// 网格把它当 `mainAxisExtentExtra`，配合 `childAspectRatio: 1` 让封面严格 1:1。
+  /// 数值对应默认主题：内边距 24 + bodyMedium(20) + 间距 4 + bodySmall(16)；
+  /// 系统字号放大时文字块会自己变高、封面（`Expanded`）相应缩小，不会溢出。
+  static const double kCaptionHeight = 64;
+
   const CoverCard({
     super.key,
     required this.cover,
@@ -223,7 +230,7 @@ class _CoverCardState extends State<CoverCard> {
                       : widget.cover,
                 ),
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
+                  padding: const EdgeInsets.all(12),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
