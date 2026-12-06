@@ -87,6 +87,12 @@ class SongTile extends StatefulWidget {
   /// 那些手势打架（有内层三点菜单时也同样被关掉）。
   final bool contextMenuEnabled;
 
+  /// 三点菜单是否可用，默认 true。
+  ///
+  /// 排序这类「整行是拖拽命中区」的模式里传 false：按钮**置灰但保留**，
+  /// 行内容不会因为按钮消失而突然变宽。
+  final bool menuEnabled;
+
   const SongTile({
     super.key,
     required this.song,
@@ -101,6 +107,7 @@ class SongTile extends StatefulWidget {
     this.onMenuSelected,
     this.onSecondaryTap,
     this.contextMenuEnabled = true,
+    this.menuEnabled = true,
     this.showCurrentIndicator = true,
   });
 
@@ -184,86 +191,78 @@ class _SongTileState extends State<SongTile> {
     // 局部别名可被提升类型，所以这里不用 `!`。
     if (leading != null) return leading;
     if (leadingText != null) {
-      // 内置序号/轨号：固定槽位（紧凑档随密度收窄），各列表序号位置一致。
-      // 靠右对齐：居中时槽位的余量会随位数变化（1 位数两侧各空 11，3 位数只空 4），
-      // 序号到下一列的间距就时大时小；右对齐后正好等于 [ListDensity.titleGap]。
-      return Padding(
-        padding: EdgeInsetsDirectional.only(
-          end: widget.density.leadingEndPadding,
-        ),
-        child: SizedBox(
-          width: widget.density.leadingSlotWidth,
-          height: widget.density.leadingSlotHeight,
-          child: Align(
-            alignment: Alignment.centerRight,
-            child: Text(
-              leadingText,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: isCurrentSong
-                    ? primaryColor
-                    : theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
+      // 内置序号/轨号：固定槽位（两档同为 [ListDensity.leadingSlotWidth]），
+      // 槽宽固定所以封面位置与位数无关。数字在槽内**居中**：右对齐时 1 位数
+      // 会挤到槽尾、离封面很近，居中让 1–3 位数的视觉重心一致。
+      return SizedBox(
+        width: widget.density.leadingSlotWidth,
+        height: widget.density.leadingSlotHeight,
+        child: Align(
+          alignment: Alignment.center,
+          child: Text(
+            leadingText,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: widget.density
+                .subtitleStyle(theme)
+                .copyWith(
+                  color: isCurrentSong
+                      ? primaryColor
+                      : theme.colorScheme.onSurfaceVariant,
+                ),
           ),
         ),
       );
     }
     final coverSize = widget.density.coverSize;
     final coverRadius = widget.density.coverRadius;
-    return Padding(
-      padding: EdgeInsetsDirectional.only(
-        end: widget.density.leadingEndPadding,
-      ),
-      child: SizedBox(
-        width: coverSize,
-        height: coverSize,
-        child: Stack(
-          children: [
+    return SizedBox(
+      width: coverSize,
+      height: coverSize,
+      child: Stack(
+        children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(coverRadius),
+            child: CachedAlbumArt(
+              albumArtFilePath: song.albumArtFilePath,
+              hasEmbeddedArt: song.hasEmbeddedArt == 1,
+              size: coverSize,
+              borderRadius: coverRadius,
+            ),
+          ),
+          // 播放中遮罩只在「当前歌曲 + 正在播放」时出现：非当前曲即使调用方
+          // 误传 isPlaying 也不会点亮，保证各列表高亮语义一致。
+          if (isCurrentSong && isPlaying)
             ClipRRect(
               borderRadius: BorderRadius.circular(coverRadius),
-              child: CachedAlbumArt(
-                albumArtFilePath: song.albumArtFilePath,
-                hasEmbeddedArt: song.hasEmbeddedArt == 1,
-                size: coverSize,
-                borderRadius: coverRadius,
+              child: Container(
+                color: Colors.black26,
+                alignment: Alignment.center,
+                child: _AnimatedPlayingIcon(
+                  color: Colors.white,
+                  size: widget.density.isCompact ? 14 : 18,
+                ),
               ),
             ),
-            // 播放中遮罩只在「当前歌曲 + 正在播放」时出现：非当前曲即使调用方
-            // 误传 isPlaying 也不会点亮，保证各列表高亮语义一致。
-            if (isCurrentSong && isPlaying)
-              ClipRRect(
-                borderRadius: BorderRadius.circular(coverRadius),
-                child: Container(
-                  color: Colors.black26,
-                  alignment: Alignment.center,
-                  child: _AnimatedPlayingIcon(
-                    color: Colors.white,
-                    size: widget.density.isCompact ? 14 : 18,
-                  ),
+          if (isCurrentSong && !isPlaying)
+            Positioned(
+              bottom: 0,
+              right: 0,
+              child: Container(
+                width: widget.density.isCompact ? 11 : 14,
+                height: widget.density.isCompact ? 11 : 14,
+                decoration: BoxDecoration(
+                  color: primaryColor,
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(
+                  Icons.music_note,
+                  size: widget.density.isCompact ? 7 : 8,
+                  color: theme.colorScheme.onPrimary,
                 ),
               ),
-            if (isCurrentSong && !isPlaying)
-              Positioned(
-                bottom: 0,
-                right: 0,
-                child: Container(
-                  width: widget.density.isCompact ? 11 : 14,
-                  height: widget.density.isCompact ? 11 : 14,
-                  decoration: BoxDecoration(
-                    color: primaryColor,
-                    shape: BoxShape.circle,
-                  ),
-                  child: Icon(
-                    Icons.music_note,
-                    size: widget.density.isCompact ? 7 : 8,
-                    color: theme.colorScheme.onPrimary,
-                  ),
-                ),
-              ),
-          ],
-        ),
+            ),
+        ],
       ),
     );
   }
@@ -278,9 +277,9 @@ class _SongTileState extends State<SongTile> {
     Color primaryColor,
   ) {
     final highlight = widget.isCurrentSong ? primaryColor : null;
-    final tailStyle = theme.textTheme.bodySmall?.copyWith(
-      color: highlight ?? theme.colorScheme.onSurfaceVariant,
-    );
+    final tailStyle = widget.density
+        .subtitleStyle(theme)
+        .copyWith(color: highlight ?? theme.colorScheme.onSurfaceVariant);
     return Text.rich(
       TextSpan(
         text: widget.song.title,
@@ -322,17 +321,37 @@ class _SongTileState extends State<SongTile> {
     final hasMenu = menuBuilder != null;
     // 与渲染共用同一份解析：收窄/空值回落都在 _subtitleParts 里完成。
     final subtitleParts = _subtitleParts();
-    // title 槽位会统一应用标题样式，副标题需显式回退为小一号、偏灰
-    final subtitleStyle = theme.textTheme.bodySmall?.copyWith(
-      color: theme.colorScheme.onSurfaceVariant,
-    );
+    // 标题样式由 ListTile.titleTextStyle 统一给（见 density.titleStyle），
+    // 副标题在 title 里，需要显式换成一档小字、偏灰。
+    final subtitleStyle = widget.density.subtitleStyle(theme);
 
     final row = ListTile(
       selected: isCurrentSong,
       selectedTileColor: primaryColor.withValues(alpha: 0.1),
+      // 圆角高亮：`shape` 既画 `Ink` 的底色块，也是 InkWell 的 customBorder，
+      // 所以悬停/按压的水波也会跟着裁圆。
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(widget.density.highlightRadius),
+      ),
+      // M3 的 list item leading-space 是 16，指的是「高亮带边缘 → leading」，
+      // 由行自己给；行尾同样 16 —— Flutter 的 M3 默认 end 24 与 token 的 16/16
+      // 有已知偏差（flutter/flutter#141919），行尾不该比行首多缩。
+      contentPadding: EdgeInsetsDirectional.only(
+        start: ListDensity.horizontalTitleGap,
+        end: ListDensity.horizontalTitleGap,
+      ),
       minVerticalPadding: widget.density.verticalPadding,
-      // 标题两侧共用这个值，改它右边也会变；左侧的额外间距见 leadingEndPadding。
+      // 封面 → 标题的间距。`ListTile` 的实现是 `titleStart = leading 宽 + gap`，
+      // 所以这个值同时决定左侧间距；行尾那一侧另有 trailing 的 gap，别为了左边
+      // 去改它（右侧会一起变宽）。
       horizontalTitleGap: ListDensity.horizontalTitleGap,
+      // 固定标准密度：macOS 的 ThemeData 默认是 `VisualDensity.compact`，它会把
+      // 行首块高度钳到 `56 + density`（−8 → 48），56 的封面被压成 56×48；
+      // 同时 `horizontalTitleGap` 也要被缩掉 `2 × density.horizontal`
+      // （16 → 12）。两处都不是我们想要的，所以在这里显式拉平。
+      visualDensity: VisualDensity.standard,
+      // 标题排版（15 / w500 / 字距 0 / 行高 1.25）：紧凑档的 Text.rich 也继承它。
+      titleTextStyle: widget.density.titleStyle(theme),
       // 必须显式给行高：SongTile 把副标题放进 title 里，对 ListTile 而言永远是
       // 「单行」模式，它会按默认高 56 算 titleY/leadingY 再居中；若与外层
       // `itemExtent` 不一致，多出的差值全落在底部 → 内容整体偏移。
@@ -377,7 +396,7 @@ class _SongTileState extends State<SongTile> {
           if (durationStr != null)
             Text(
               durationStr,
-              style: theme.textTheme.bodySmall?.copyWith(
+              style: subtitleStyle.copyWith(
                 color: isCurrentSong
                     ? primaryColor
                     : theme.colorScheme.onSurfaceVariant,
@@ -390,6 +409,12 @@ class _SongTileState extends State<SongTile> {
               popUpAnimationStyle: kPopupMenuAnimationStyle,
               tooltip: context.l10n.commonMore,
               iconSize: widget.density.isCompact ? 18 : 24,
+              enabled: widget.menuEnabled,
+              // PopupMenuButton 会给 Icon 一个显式颜色，禁用态的灰就不生效了，
+              // 所以这里自己按 M3 的 disabled 透明度（0.38）上色。
+              iconColor: widget.menuEnabled
+                  ? null
+                  : theme.colorScheme.onSurface.withValues(alpha: 0.38),
               icon: const Icon(Icons.more_vert),
               onSelected: (value) => onMenuSelected?.call(song, value),
               // 菜单项依赖实时播放状态（随机开关/是否已在队列），必须在每次

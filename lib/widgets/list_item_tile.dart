@@ -55,22 +55,28 @@ class ListItemTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final subtitleStyle = theme.textTheme.bodySmall?.copyWith(
-      color: theme.colorScheme.onSurfaceVariant,
-    );
+    final subtitleStyle = density.subtitleStyle(theme);
     final row = ListTile(
+      // 与 SongTile 一致：行首 / 行尾都是 16。
+      contentPadding: EdgeInsetsDirectional.only(
+        start: ListDensity.horizontalTitleGap,
+        end: ListDensity.horizontalTitleGap,
+      ),
       // 与 SongTile 一致：文本块整体垂直居中并保持行高。副标题在 title 里，
       // ListTile 一律按「单行」排版，必须显式给行高才不会在外层 itemExtent
       // 的列表里被挤到上方（详见 SongTile 同名参数注释）。
       minVerticalPadding: density.verticalPadding,
       minTileHeight: density.rowHeight,
-      // 标题两侧共用这个值，改它右边也会变；左侧的额外间距见 leadingEndPadding。
-      horizontalTitleGap: ListDensity.horizontalTitleGap,
-      // 紧凑档只加左侧间距：leading 尾部补白，右侧的 horizontalTitleGap 不变。
-      leading: Padding(
-        padding: EdgeInsetsDirectional.only(end: density.leadingEndPadding),
-        child: leading,
+      // 与 SongTile 一致：高亮 / 悬停都是圆角块。
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(density.highlightRadius),
       ),
+      horizontalTitleGap: ListDensity.horizontalTitleGap,
+      // 与 SongTile 同理：默认的 compact 密度会把行首块钳到 48 并缩掉间距。
+      visualDensity: VisualDensity.standard,
+      // 与 SongTile 共用同一套列表排版。
+      titleTextStyle: density.titleStyle(theme),
+      leading: leading,
       // 紧凑档单行「标题 · 副标题」，理由见 SongTile._buildCompactTitle。
       title: density.isCompact
           ? Text.rich(

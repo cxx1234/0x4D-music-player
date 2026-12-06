@@ -57,11 +57,12 @@ class PlatformLayoutConfig {
 }
 
 /// macOS：unified 工具栏，红绿灯原生居中（中心 ≈26，顶栏 52）；侧栏宽 90；
-/// 工具栏 112 = 32 + 80；详情页顶栏 52，左侧让过红绿灯（95）；播放页顶部红绿灯预留 40。
+/// 工具栏 **120 = 40 + 80**（顶部填充比其他平台多 8，标题行离红绿灯更远）；
+/// 详情页顶栏 52，左侧让过红绿灯（95）；播放页顶部红绿灯预留 40。
 const _macOS = PlatformLayoutConfig(
   sidebarTopInset: 52,
   sidebarWidth: 90,
-  pageToolbarTopInset: 32,
+  pageToolbarTopInset: 40,
   pageToolbarContentHeight: 80,
   detailTopBarHeight: 52,
   detailTopBarLeftInset: 95,
@@ -82,14 +83,34 @@ const _default = PlatformLayoutConfig(
 
 /// 页面级左右内边距：页面标题栏、页面横幅、设置卡外边距。
 ///
-/// 与内容级同值（列表 / 网格的 16）—— 标题、右侧按钮、设置卡片与下面的内容
-/// 左缘对齐。两个**刻意特例**：
+/// 与 [kContentInset] 同值 —— 标题、右侧按钮、设置卡片与**网格卡片**左缘对齐。
+/// 行列表的封面不在这条线上：高亮带从 [kListInset] 起，行自己再让 16，封面落在 32。
+/// 两个**刻意特例**：
 /// - `DetailHeader` 左右 40：详情头是「大块内缩」，与内容不是同级；
 /// - `ArtistHero` 名字左边 26：由封面羽化带宽度推导，不参与这套节奏。
 const double kPageInset = 16;
 
-/// 内容级左右内边距（列表 / 网格）。
+/// 内容级左右内边距（网格卡片、设置卡等）。
 const double kContentInset = 16;
+
+/// **行列表**容器（`ListView`）的左右内边距。
+///
+/// 行本身（`SongTile` / `ListItemTile`）自带 16 的行首内边距 —— M3 的 list item
+/// `leading-space` 指的就是「高亮带边缘 → leading」，所以**行内容左缘 = 16 + 16 = 32**，
+/// 比标题 / 网格卡片（16）往里一条。高亮带与容器同缘（左 16、右 宽 − 14）。
+///
+/// ⚠️ 详情页（专辑 / 播放列表 / 收藏）的列表**不用**这个值，用
+/// `kDetailSongListPadding`：那里的头部内缩 40（`DetailHeader.kHorizontalPadding`），
+/// 列表要跟着那套节奏走。
+const double kListInset = 16;
+
+/// 行列表容器的**右侧**内边距：给滚动条留通道。
+///
+/// 值与 `IndexScrollbar._hitWidth`（右侧命中区 14px）相等，滑块正好整条落在
+/// 选中行的高亮带之外，且不多占宽度。改这里要同步那个常量。
+/// 行内容右缘 = 14 + 16（行尾 padding）= 30，比左缘（32）少 2 —— 左右不是严格
+/// 对称，这 2px 是为滚动条让道的结果；高亮带本身是 16 / 14。
+const double kListEndInset = 14;
 
 /// 当前平台使用的布局配置。
 PlatformLayoutConfig get layoutConfig => switch (defaultTargetPlatform) {

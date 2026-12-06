@@ -211,8 +211,8 @@ class _AlbumsPageState extends State<AlbumsPage> {
             maxCrossAxisExtent: gridSize.maxCrossAxisExtent,
             minCrossAxisCount: 2,
             maxCrossAxisCount: gridSize.maxCrossAxisCount,
-            mainAxisSpacing: 24,
-            crossAxisSpacing: 24,
+            mainAxisSpacing: 12,
+            crossAxisSpacing: 8,
             // 封面按宽取方形，下面固定高文字块 —— 见 CoverCard.kCaptionHeight。
             childAspectRatio: 1,
             mainAxisExtentExtra: CoverCard.kCaptionHeight,
@@ -522,10 +522,10 @@ class _DiscHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(15, 26, 0, 8),
+      padding: const EdgeInsets.fromLTRB(16, 16, 0, 8),
       child: Text(
         'DISC $disc',
-        style: theme.textTheme.labelMedium?.copyWith(
+        style: theme.textTheme.labelLarge?.copyWith(
           color: theme.colorScheme.primary,
           fontWeight: FontWeight.w700,
           letterSpacing: 1.2,

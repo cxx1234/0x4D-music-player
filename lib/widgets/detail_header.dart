@@ -30,9 +30,18 @@ const double _kMetaButtonGap = 12;
 /// 主题的 onSurface / onSurfaceVariant 才稳定够对比度。
 const double kDetailHeaderBackdropScrim = 0.70;
 
-/// 详情页歌曲列表的内边距：顶部 16，正在播放的高亮行不会贴着详情块底边线；
-/// 左右 16 与所有歌曲列表一致（高亮条宽度统一），底部 16 收尾。
-const EdgeInsets kDetailSongListPadding = EdgeInsets.all(kContentInset);
+/// 详情页歌曲列表的内边距。
+///
+/// **左 24 + 行首 16 = 40**，与 [DetailHeader.kHorizontalPadding] 同值：曲目封面、
+/// 头部封面、以及滚动折叠后停在左侧的统计信息，三者在同一条竖线上
+/// （`_buildFlyingMeta` 的折叠落点就是 `kHorizontalPadding`）。
+/// 顶部 / 底部 16：正在播放的高亮行不贴着详情块底边线；右 16 与其它歌曲列表一致。
+const EdgeInsets kDetailSongListPadding = EdgeInsets.fromLTRB(
+  24,
+  kContentInset,
+  kContentInset,
+  kContentInset,
+);
 
 /// 详情块的模糊底片：封面放大模糊 + 主题背景色 scrim，铺满整块头部。
 Widget _backdrop(BuildContext context, String artPath) {

@@ -99,6 +99,28 @@ void main() {
     expect(rowRect.width, tester.getRect(find.byType(SongTile)).width);
   });
 
+  testWidgets('menuEnabled 为 false：三点按钮保留但点不开菜单', (tester) async {
+    // 排序模式下整行是拖拽命中区，三点要置灰而不是消失 —— 消失会让行内容突然变宽。
+    await _pumpRow(
+      tester,
+      SongTile(
+        song: _song(4),
+        menuEnabled: false,
+        menuBuilder: (song) => const [
+          PopupMenuItem(value: 'playNext', child: Text('下一首播放')),
+        ],
+      ),
+    );
+
+    final button = find.byType(PopupMenuButton<String>);
+    expect(button, findsOneWidget, reason: '置灰不等于隐藏');
+
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+
+    expect(find.text('下一首播放'), findsNothing);
+  });
+
   testWidgets('两个回调都没有的行：右键无事发生', (tester) async {
     await _pumpRow(tester, SongTile(song: _song(3)));
 

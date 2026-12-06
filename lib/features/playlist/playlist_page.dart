@@ -632,7 +632,12 @@ class _PlaylistPageState extends State<PlaylistPage> {
         if (playlists.isNotEmpty) ...[
           SliverToBoxAdapter(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 20, 16, 8),
+              padding: const EdgeInsets.fromLTRB(
+                kContentInset,
+                20,
+                kContentInset,
+                8,
+              ),
               child: Text(
                 context.l10n.playlistMyPlaylists,
                 style: theme.textTheme.titleSmall?.copyWith(
@@ -655,8 +660,8 @@ class _PlaylistPageState extends State<PlaylistPage> {
                   maxCrossAxisExtent: gridSize.maxCrossAxisExtent,
                   minCrossAxisCount: 2,
                   maxCrossAxisCount: gridSize.maxCrossAxisCount,
-                  mainAxisSpacing: 24,
-                  crossAxisSpacing: 24,
+                  mainAxisSpacing: 12,
+                  crossAxisSpacing: 8,
                   // 封面按宽取方形，下面固定高文字块 —— 见 CoverCard.kCaptionHeight。
                   childAspectRatio: 1,
                   mainAxisExtentExtra: CoverCard.kCaptionHeight,
@@ -701,7 +706,7 @@ class _PlaylistPageState extends State<PlaylistPage> {
 
   Widget _buildFavoritesCard(ThemeData theme) {
     return Padding(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(kContentInset),
       child: CardSurface(
         onTap: _openFavorites,
         // 右键只弹菜单（点击卡片本身才是打开收藏页），菜单只有「播放」——

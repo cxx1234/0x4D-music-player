@@ -593,6 +593,38 @@
 - **护栏**：`docs/UI-Rules.md` §10.2–§10.4；`search_shortcut.dart` /
   `tab_shortcut.dart` / `back_navigation.dart` 的头注释。
 
+### C23. 2026-12-06 `ListTile` 的 `visualDensity` 会压扁行首块、并偷偷缩掉标题间距
+
+- **症状**：舒适档封面设成 56（M3 的 `8 + 56 + 8 = 72`）后，实机里封面是 **56×48**
+  —— 宽对、高被压扁，圆角看着也方了；同一行的「封面 → 标题」实测只有 **12**，而
+  测试里量出来是 16。
+- **根因**：macOS 的 `ThemeData.visualDensity` 默认是 `VisualDensity.compact`
+  （`(-2,-2)`），`ListTile` 把它用在了两处：
+  - `maxIconHeightConstraint = (isDense ? 48 : 56) + visualDensity.baseSizeAdjustment.dy`
+    → **56 − 8 = 48**，行首块被钳到 48，`Image(width: 56, height: 56, fit: cover)`
+    在 48 高的盒子里就成了 56×48（裁上下）；
+  - `_effectiveHorizontalTitleGap = horizontalTitleGap + visualDensity.horizontal * 2`
+    → **16 − 4 = 12**。
+  单测里 `ThemeData` 不带平台密度（standard），所以量出来一直是 16/56，掩盖了这个问题。
+- **修法**：`SongTile` / `ListItemTile` 的 `ListTile` 显式传
+  `visualDensity: VisualDensity.standard` —— 两处都回到设计值（56 高、16 间距）。
+- **护栏**：回归用 `ThemeData(platform: TargetPlatform.macOS)` 或
+  `visualDensity: VisualDensity.compact` 构建，别只信默认测试主题；
+  `docs/UI-Rules.md` §6「行高 = 8 + leading + 8」。
+
+### C24. 2026-12-06 播放队列一进排序模式就崩：`ReorderableListView` 要的是**条目本身**的 key
+
+- **症状**：右栏队列点「排序」，立刻抛
+  `Every item of ReorderableListView must have a key.`，整个面板红屏。
+- **根因**：`itemBuilder` 返回的是包了一层的 `Opacity`（置灰淡出用），key 塞在里面的
+  `SongTile` 上。`SliverReorderableList` 内部读的是 **`item.key!`**（它要拿这个 key 包
+  `_ReorderableItem` → `_ReorderableItemGlobalKey`），子孙的 key 一律不算数。
+- **修法**：把 key 给到条目这一层。现在队列行抽成了 `QueueRow`（`lib/features/player/
+  queue_row.dart`），`itemBuilder` 直接把 `key` 交给 `QueueRow` 即可；播放列表详情是
+  把整行包进 `ReorderableDragStartListener(key: ...)`，同理。
+- **护栏**：`test/queue_row_test.dart`「排序模式：可拖动且不会因条目缺 key 崩」——
+  用真实的 `ReorderableListView` 装两行 `QueueRow` 并拖一次。
+
 ## D. 领域事故索引（细节留在原文档）
 
 | 症状 | 出处 |
@@ -618,6 +650,8 @@
 | 冷启动窗口偶尔变成 640×520（最小尺寸），但代码写的是 800×600 | 本册 B10 |
 | 关窗后退出再启动，窗口尺寸被重置成 800×600（foobar2000 / Apple Music 不会） | 本册 B10 |
 | 菜单快捷键功能的生效但不闪；输入法下 Dart 侧快捷键失效 | 本册 C22 |
+| 封面设到 56 后实机被压成 56×48、行内间距比设计值小 4 | 本册 C23 |
+| 队列一进排序模式就报 `Every item must have a key` | 本册 C24 |
 
 **本册与代码注释的分工**：本册给的是排查路径与实证结论；改动点旁边那 1~2 行关键注释
 仍要写（改代码的人看的是代码，不是文档）。

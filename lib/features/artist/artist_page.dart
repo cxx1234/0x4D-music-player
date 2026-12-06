@@ -16,6 +16,7 @@ import '../../l10n/l10n.dart';
 import '../../widgets/loading_state.dart';
 import '../../widgets/artist_hero.dart';
 import '../../widgets/cached_album_art.dart';
+import '../../widgets/card_surface.dart';
 import '../../widgets/context_menu.dart';
 import '../../widgets/detail_top_bar.dart';
 import '../../widgets/hover_play_avatar.dart';
@@ -204,12 +205,8 @@ class _ArtistsPageState extends State<ArtistsPage> {
         clipBehavior: Clip.hardEdge,
         child: ListView.builder(
           controller: _scrollController,
-          padding: const EdgeInsets.fromLTRB(
-            kContentInset,
-            4,
-            kContentInset,
-            16,
-          ),
+          // 左：容器 16 + 行内 16 = 内容左缘 32；右 14 给滚动条让通道。
+          padding: const EdgeInsets.fromLTRB(kListInset, 4, kListEndInset, 16),
           itemExtent: density.rowHeight,
           itemCount: artists.length,
           itemBuilder: (context, index) {
@@ -225,8 +222,8 @@ class _ArtistsPageState extends State<ArtistsPage> {
               density: density,
               leading: HoverPlayAvatar(
                 label: artist.name,
-                // 头像直径跟随行高，否则紧凑档会顶满整行。
-                size: density.coverSize,
+                // M3 的头像 token 是 40（图片才是 56），紧凑档 32 保持 8 的留白。
+                size: density.avatarSize,
                 // 无歌曲时不构建播放态，悬停仍是普通头像。
                 enabled: songCount > 0,
                 onPlayAll: () => _playAllSongs(artist),
@@ -241,9 +238,7 @@ class _ArtistsPageState extends State<ArtistsPage> {
                   if (density.isCompact) ...[
                     Text(
                       statsText,
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
-                      ),
+                      style: density.subtitleStyle(Theme.of(context)),
                     ),
                     const SizedBox(width: 8),
                   ],
@@ -707,20 +702,20 @@ class _ArtistDetailContentState extends State<_ArtistDetailContent>
           SliverToBoxAdapter(
             child: Padding(
               // 专辑卡片区域顶部留 5pt，与上方标题栏隔开；水平方向交给内层
-              // ListView 的 16pt，和歌曲行、区块标题同一条左边线。
+              // ListView 的 40pt，与歌曲行内容同一条竖线。
               padding: const EdgeInsets.only(top: 5),
               child: Column(
                 children: [
                   SizedBox(
-                    // 高度 240：容纳封面 180 + 最多两行标题 + 年份行，年份不会被挤掉
-                    height: 240,
+                    height: _kAlbumCardHeight + _kAlbumShadowRoom,
                     child: Stack(
                       children: [
                         Positioned.fill(
                           child: ListView.builder(
                             controller: _albumScroll,
                             scrollDirection: Axis.horizontal,
-                            padding: const EdgeInsets.symmetric(horizontal: 28),
+                            // 40 = 歌曲行内容线，卡片左缘与曲目封面齐平。
+                            padding: const EdgeInsets.symmetric(horizontal: 40),
                             itemCount: _albums.length,
                             itemBuilder: (context, index) {
                               final album = _albums[index];
@@ -772,9 +767,10 @@ class _ArtistDetailContentState extends State<_ArtistDetailContent>
           ),
         ),
         SliverPadding(
-          // 与其他歌曲列表（音乐库/专辑详情/收藏/播放列表详情）一致：
-          // 16/4/16/16，否则当前播放行的高亮底色条宽窄不一。
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+          // 左 24 + 行首 16 = 内容 **40**：与专辑卡、以及专辑 / 播放列表详情页的
+          // 曲目内容同一条竖线（那两页的 40 来自 DetailHeader 的内缩）。
+          // 区块标题与 hero 名字不在这一档（16 / 26），是这一页的刻意分层。
+          padding: const EdgeInsets.fromLTRB(24, 4, 16, 16),
           sliver: SliverList(
             delegate: SliverChildBuilderDelegate((context, index) {
               final song = _songs[index];
@@ -833,7 +829,8 @@ class _ArtistDetailContentState extends State<_ArtistDetailContent>
 /// 「歌曲」标题（吸顶行）的内边距：展开态与吸顶副本必须一致，切换才无缝。
 const _kSongsHeaderPadding = EdgeInsets.fromLTRB(16, 8, 16, 8);
 
-/// 区块标题（专辑 / 歌曲）。左右内边距与歌曲行一致（16），标题不会比行首缩进多。
+/// 区块标题（专辑 / 歌曲）。左右都 16 —— 和 hero 名字（26）、行内容（40）都不同，
+/// 这是这一页的分层：标题贴页面边线，卡片与曲目封面再内缩一档。
 /// 「歌曲」标题还要当吸顶行，上内边距压到 8 才能贴住顶栏。
 class _SectionHeader extends StatelessWidget {
   final String title;
@@ -871,6 +868,33 @@ class _SectionHeader extends StatelessWidget {
   }
 }
 
+/// 专辑卡宽度（封面边长同值）。
+const double _kAlbumCardWidth = 200;
+
+/// 封面 → 文本的间距。
+const double _kAlbumCardGap = 6;
+
+/// 文本区左右 / 底部留白。
+///
+/// 底部这 8 是必需的：卡片圆角 12 会把贴着底边的年份行切掉一角。
+const EdgeInsets _kAlbumCaptionPadding = EdgeInsets.fromLTRB(8, 0, 8, 8);
+
+/// 文本区高度：两行标题（14 × 1.43 = 20/行）+ 2 + 年份行（12 × 1.33 = 16）+ 底 8
+/// = 66，留 2px 余量。卡片高度由它推出，**不要**再写死一个魔数。
+const double _kAlbumCaptionHeight = 68;
+
+/// 卡片总高 = 封面 + 间距 + 文本区（轨道高度必须够，否则年份会被裁掉）。
+const double _kAlbumCardHeight =
+    _kAlbumCardWidth + _kAlbumCardGap + _kAlbumCaptionHeight;
+
+/// 卡片圆角，与网格卡片（`CardSurface` 默认 12）一致。
+const double _kAlbumCardRadius = 12;
+
+/// 卡片底部投影需要的外扩空间：`bottomDropShadow()` 是 3 条 blur 0 的实线，
+/// 最远偏移 3px。横向 `ListView` 会把条目**拉满视口高度**，卡片底边正好等于
+/// 视口底边 → 投影被裁掉。轨道与条目各让出这 3px，投影才完整。
+const double _kAlbumShadowRoom = 3;
+
 class _ArtistAlbumCard extends StatelessWidget {
   final Album album;
 
@@ -879,82 +903,75 @@ class _ArtistAlbumCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    // 卡片自带透明 Material + Clip.hardEdge：InkWell 的墨迹画在最近的 Material
-    // 上，若不包这一层会画到外层 CustomScrollView 的 Material，水波/hover 高亮
-    // 会渗出横向列表边界；圆角 8 与封面一致，高亮被裁剪在卡片内。
+    // 复用 CardSurface 的默认外观：`surfaceContainerHigh` 底 + 极轻的底部投影
+    // + 1px `outlineVariant @ 60%` 描边 —— 和网格卡、底栏、文件夹横条同一套。
+    // 卡片必须有底：页面背景是 `surface`，只画描边的话卡片和背景会糊在一起。
+    // （描边由 CardSurface 画在 foreground，否则会被不透明的封面盖掉内侧一半。）
     return Padding(
-      padding: const EdgeInsets.only(right: 12),
-      child: Material(
-        type: MaterialType.transparency,
-        clipBehavior: Clip.hardEdge,
-        borderRadius: BorderRadius.circular(8),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(8),
-          // 悬停/按下高亮，与其余可交互卡片保持一致
-          hoverColor: theme.colorScheme.onSurface.withValues(alpha: 0.06),
-          onTap: () {
-            // 跳转正式专辑详情页（DetailTopBar + 分碟 + 播放全部）
-            Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) => AlbumDetailPage(album: album)),
-            );
-          },
-          // 卡片内部 2pt padding：内容内缩，墨迹仍覆盖整卡，hover 高亮更清晰
-          child: Padding(
-            padding: const EdgeInsets.all(2),
-            child: SizedBox(
-              width: 180,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(8),
-                    child: SizedBox(
-                      width: 180,
-                      height: 180,
-                      child: CachedAlbumArt(
-                        albumArtFilePath: album.albumArtFilePath,
-                        hasEmbeddedArt: album.albumArtFilePath != null,
-                        size: 180,
-                        borderRadius: 8,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  // 文本区弹性填满剩余高度：标题在上、年份沉底（spaceBetween），
-                  // 两行标题 + 年份也放得下；单行标题时中间空白由 spaceBetween 吸收，
-                  // 底部不显空。标题 Flexible 防超长溢出。
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Flexible(
-                          child: Text(
-                            album.name,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              fontWeight: FontWeight.w600,
-                            ),
+      // 底部留出投影的高度，否则卡片底边贴着视口底边、投影被裁。
+      padding: const EdgeInsets.only(right: 8, bottom: _kAlbumShadowRoom),
+      child: CardSurface(
+        borderRadius: _kAlbumCardRadius,
+        onTap: () {
+          // 跳转正式专辑详情页（DetailTopBar + 分碟 + 播放全部）
+          Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => AlbumDetailPage(album: album)),
+          );
+        },
+        child: SizedBox(
+          width: _kAlbumCardWidth,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(
+                width: _kAlbumCardWidth,
+                height: _kAlbumCardWidth,
+                child: CachedAlbumArt(
+                  albumArtFilePath: album.albumArtFilePath,
+                  hasEmbeddedArt: album.albumArtFilePath != null,
+                  size: _kAlbumCardWidth,
+                  borderRadius: 0,
+                ),
+              ),
+              const SizedBox(height: _kAlbumCardGap),
+              // 文本区贴顶：标题在上、年份**紧跟标题**（不沉底）。标题折成两行时
+              // 年份自然往下挤，同一行卡片的封面位置不受影响。
+              // 左右 / 底部 8：标题不贴封面边、年份不被圆角切。
+              Expanded(
+                child: Padding(
+                  padding: _kAlbumCaptionPadding,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Flexible(
+                        child: Text(
+                          album.name,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          // 与网格卡片（CoverCard 的 bodyMedium）同一档；
+                          // 比歌曲行标题（15）小一级，不再出现"卡片比行还小"。
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            fontWeight: FontWeight.w500,
                           ),
                         ),
-                        // 年份独立文本块：更小一号、颜色更灰；无年份则整块隐藏
-                        if (album.year != null) ...[
-                          const SizedBox(height: 2),
-                          Text(
-                            '(${album.year})',
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              fontSize: 11,
-                              color: theme.colorScheme.onSurfaceVariant,
-                            ),
+                      ),
+                      // 年份独立文本块：小一号、颜色更灰；无年份则整块隐藏。
+                      // 不写手写括号，和副标题的「· 」分隔保持一致。
+                      if (album.year != null) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          '${album.year}',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            fontWeight: FontWeight.w500,
+                            color: theme.colorScheme.onSurfaceVariant,
                           ),
-                        ],
+                        ),
                       ],
-                    ),
+                    ],
                   ),
-                ],
+                ),
               ),
-            ),
+            ],
           ),
         ),
       ),

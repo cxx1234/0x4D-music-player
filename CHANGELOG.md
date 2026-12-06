@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.11] - 2026-12-06
+
 ### Added
 - Loading states are consistent again. A shared `LoadingState` (24px, 2px stroke,
   fades in after 120ms so quick queries no longer flash) replaces the bare
@@ -30,11 +32,89 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The album and playlist cover grids start 16 below the toolbar divider, matching the
   left and right insets. Grid cards have no internal padding, so the previous 8 read
   as a visibly smaller gap than the sides.
-- Page chrome and content now share one left inset (16). Page titles, the actions
-  on their right, the scan banners and the Settings cards used to sit at 24 while
-  lists and grids started at 16, so everything above the content was indented by
-  another 8px. The detail header (40) and the artist hero name (26) keep their
-  own insets on purpose.
+- Song rows got a symmetric `contentPadding` of 16 — Flutter's M3 default is
+  `start 16 / end 24`, which disagrees with the M3 token (16/16,
+  flutter/flutter#141919). Their list container adds 16 on the left and 14 on the
+  right, so row content starts at 32 (one step further in than the title and the
+  grid cards) while the 14 matches the scrollbar hit width, keeping the thumb off
+  the row highlight. The library folder cards share that same container inset, so
+  their outline and the row highlight band sit on one edge.
+- Song rows read denser. The comfortable row keeps its 72pt height while the cover
+  grows to 56 and the text block shrinks to ~34 (title 15 / w500 / no tracking /
+  1.25 line height, subtitle 12.5 / no tracking / 1.2), which is exactly Material's
+  list spec rhythm — `8 + 56 + 8 = 72` — and takes the cover-to-text ratio from 1.1
+  to 1.65, so the artwork leads the row. M3's `bodyLarge` is 16 / w400 / +0.5
+  tracking / 1.5 — reading typography whose two-line block was taller than the
+  cover inside a 72pt row. The artist list uses Material's avatar size instead of
+  the cover size — a 40pt circle with the initial scaled proportionally (32pt in
+  the compact tier, where 40 would leave only 4pt of breathing room) — because the
+  list item spec gives images 56 and avatars 40. Rows also pin
+  `visualDensity: VisualDensity.standard`:
+  macOS themes default to compact, which clamped the leading block to 48
+  (squashing a 56pt cover into 56×48) and shrank the title gap from 16 to 12.
+- Fixed a crash when the play queue was switched to sorting mode: the reorderable
+  list requires the item's own key, and it was sitting on the `SongTile` inside a
+  wrapping `Opacity`. Queue rows are now a `QueueRow` widget that carries the key,
+  which also makes the row's four leading states (checkbox, drag handle, playing
+  icon, index) testable in one place; the handle itself is shared with the playlist
+  detail page through `RowDragHandle`.
+- The artist detail page's album cards follow the grid cards now: 200pt wide
+  covers flush against the card edge instead of 2pt inside (the two 8pt radii used
+  to be offset and the corners looked doubled), radius 12, an 8pt gap between
+  cards, a 14pt medium title instead of 12pt semibold, and the year as a plain
+  12pt subtitle in the same weight, with no `(2024)` brackets. The caption is
+  inset 8 on both sides and 8 at the bottom — the bottom inset is what keeps the
+  year clear of the 12pt corner radius, which used to clip it — and the year now
+  follows the title instead of being pinned to the card bottom, so a two-line title
+  pushes it down. The card uses `CardSurface`'s default look — `surfaceContainerLow`
+  fill, the faint bottom shadow and the 1px `outlineVariant` hairline — the same
+  treatment grid cards, the bottom bar and the folder strips use; a hairline alone
+  left it blending into the page. The rail height is derived from the card
+  constants rather than a hand-tuned 240, plus 3pt of shadow room — a horizontal
+  list stretches its items to the full viewport height, so without it the card's
+  bottom hairline shadow was clipped at the rail's edge.
+- The artist detail page puts its album cards and song rows on the same 40pt line
+  the other detail pages use for their track content (the song list gained a 24pt
+  container inset, the card rail moved from 28 to 40), so artwork lines up across
+  pages. Section titles stay at 16 and the hero name at 26 — that page keeps its
+  own three-tier rhythm.
+- Detail pages line their song list up with the header again: the list now starts
+  at 40 (a 24pt container inset plus the row's own 16), which is where the header
+  block and the collapsed bar's stats line sit. Before, rows were 8pt to the left
+  of both, and the offset showed up right when the header collapsed.
+- Cards no longer blend into the page, and the fix is brightness-specific. In dark
+  themes they use `surfaceContainerHigh` (Material's dark containers step *up*, so
+  the card floats: #353535 against a #141414 page). In light themes they use
+  `surfaceContainerLowest`, because Material's light containers step *down* and
+  `surfaceContainerHigh` reads as a grey-violet slab on a near-white page. Either
+  way the bottom bar, player bar and Now Playing bar stay on
+  `surfaceContainerLow`, so cards sit above the chrome instead of sharing its
+  colour, and the card hairline drops from 60% to 40% opacity — it sharpens the
+  edge instead of drawing it.
+- Row highlights — both the current-track tint and the hover wash — are rounded
+  blocks now (radius 8, Material's `shape.corner.small`) instead of full-width
+  bars, matching the rounded blocks used elsewhere. It is a deliberate departure
+  from the list item container token, which is square.
+- The gap between a row's cover and its title is back to 16: the extra 8 that was
+  added for a small cover no longer fits the larger artwork, so
+  `ListDensity.leadingEndPadding` is gone and `horizontalTitleGap` alone decides
+  the spacing. The row keeps its own 16pt start padding (M3's leading-space is
+  measured inside the highlight band), so covers still sit at 32.
+- The playlist detail page no longer numbers its rows; its cover column now starts
+  where every other song list starts instead of one slot further right. Only album
+  detail (where the track order carries the `DISC N` grouping) and the play queue
+  (where a row's position is its meaning) still show numbers. In reorder mode the
+  whole row drags (it used to be the small cover slot only), the cover cross-fades
+  into a drag handle of the same size over 180ms, and the ⋮ button greys out
+  instead of disappearing — clicks no longer play there, but hover and the row
+  geometry stay put.
+- Page chrome and content share one inset, 16: titles, toolbar actions, scan
+  banners, Settings cards, grids and skeletons all start at the same line. 24 was
+  tried in between (16 read as glued to the 90pt icon rail) and dropped again once
+  the rows were given their own padding — against a 32 row content edge the grid
+  looked over-indented. The detail header (40) and the artist hero name (26) keep
+  their own insets on purpose; a one-sided 8px gutter next to the rail was tried
+  and dropped too, the asymmetry read as too wide.
 - Cards carry a 1px `outlineVariant` border at 60% opacity. In the dark theme the
   card fill sits only one step above the page colour and the hairline drop shadow
   is invisible, so the border is what keeps the grid, the favorites card and the

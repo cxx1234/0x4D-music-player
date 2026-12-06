@@ -88,12 +88,8 @@ class SongListSkeleton extends StatelessWidget {
         child: ListView.builder(
           // 骨架不参与滚动：它只占位，滚了也没有内容。
           physics: const NeverScrollableScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(
-            kContentInset,
-            4,
-            kContentInset,
-            16,
-          ),
+          // 与真实列表同一套：左 16（+ 行内 16 = 内容 32）、右 14 给滚动条。
+          padding: const EdgeInsets.fromLTRB(kListInset, 4, kListEndInset, 16),
           itemExtent: density.rowHeight,
           itemCount: rowCount,
           itemBuilder: (context, _) =>
@@ -115,8 +111,9 @@ class _RowSkeleton extends StatelessWidget {
     return Row(
       children: [
         SkeletonBlock(
-          width: density.coverSize,
-          height: density.coverSize,
+          // 圆形占位是歌手头像（M3 avatar 40），矩形占位是歌曲封面（56），两者不同尺寸。
+          width: circle ? density.avatarSize : density.coverSize,
+          height: circle ? density.avatarSize : density.coverSize,
           radius: circle ? 0 : density.coverRadius,
           shape: circle ? BoxShape.circle : BoxShape.rectangle,
         ),

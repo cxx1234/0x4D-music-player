@@ -8,8 +8,8 @@ import '../../core/services/player_service.dart';
 import '../../l10n/app_localizations.dart';
 import '../../l10n/l10n.dart';
 import '../../widgets/context_menu.dart';
-import '../../widgets/song_tile.dart';
 import '../song_info/song_info_dialog.dart';
+import 'queue_row.dart';
 import 'player_ui_state.dart';
 import 'player_view_model.dart';
 
@@ -191,6 +191,14 @@ class _QueueViewState extends State<QueueView> {
   // 行高与行组件必须同源，都读 [_kQueueDensity]。
   static const ListDensity _kQueueDensity = ListDensity.queue;
   static double get _kQueueTileExtent => _kQueueDensity.rowHeight;
+
+  /// 普通 / 排序两个列表**必须**用同一份内边距：排序模式换的是列表类型，
+  /// 内边距各写一份就会在切模式时左右跳一下（列表行由行首 16 兜着，但高亮带
+  /// 和滚动条通道会变）。
+  static const EdgeInsets _kQueueListPadding = EdgeInsets.symmetric(
+    vertical: 4,
+    horizontal: 16,
+  );
 
   // 当前项距视口顶部的预留：避开顶部边缘淡出（约 24 高）。
   static const double _kCurrentTopInset = 30;
@@ -634,7 +642,7 @@ class _QueueViewState extends State<QueueView> {
     return ListView.builder(
       controller: _scrollController,
       itemExtent: _kQueueTileExtent,
-      padding: const EdgeInsets.symmetric(vertical: 4),
+      padding: _kQueueListPadding,
       itemCount: queue.length,
       itemBuilder: (context, index) {
         final song = queue[index];
@@ -650,7 +658,7 @@ class _QueueViewState extends State<QueueView> {
     return ReorderableListView.builder(
       scrollController: _scrollController,
       itemExtent: _kQueueTileExtent,
-      padding: const EdgeInsets.symmetric(vertical: 4),
+      padding: _kQueueListPadding,
       buildDefaultDragHandles: false,
       itemCount: queue.length,
       onReorderItem: (oldIndex, newIndex) {
@@ -678,92 +686,28 @@ class _QueueViewState extends State<QueueView> {
     bool isDimmed = false,
     Key? key,
   }) {
-    // 随机模式下当前歌之前的已播部分置灰淡出（Apple Music 风格）。
-    return Opacity(
-      opacity: isDimmed ? 0.45 : 1.0,
-      child: SongTile(
-        key: key,
-        song: song,
-        // 队列固定紧凑档（不随设置），与 [_kQueueTileExtent] 同源。
-        density: _kQueueDensity,
-        isCurrentSong: isCurrent,
-        // 队列行以 leading（播放图标/序号）指示当前项，且不显示封面，
-        // 故 isPlaying 实际不参与绘制；仍按统一约定传入。
-        isPlaying: isCurrent && vm.isPlaying,
-        // 队列用 leading 指示当前项（播放图标/序号），隐藏行尾音量图标避免重复
-        showCurrentIndicator: false,
-        // 排序/删除模式下关掉右键：那两个模式里行上的手势已经是拖拽/勾选，
-        // 再弹一个只含「从队列移除」的菜单只会打架。
-        onSecondaryTap: (rowContext, song) => _showRowMenu(rowContext, index),
-        contextMenuEnabled: !_deleteMode && !_reorderMode,
-        onTap: _deleteMode
-            ? () {
-                setState(() {
-                  if (_selectedIndices.contains(index)) {
-                    _selectedIndices.remove(index);
-                  } else {
-                    _selectedIndices.add(index);
-                  }
-                });
-              }
-            : (isCurrent ? null : () => vm.jumpTo(_toLogicalIndex(index))),
-        // 尾部补白把「槽位 → 标题」补到与其它列表一致的紧凑档间距；
-        // 序号右对齐，间距不随位数变化。
-        leading: Padding(
-          padding: EdgeInsetsDirectional.only(
-            end: _kQueueDensity.leadingEndPadding,
-          ),
-          child: _deleteMode
-              ? Checkbox(
-                  value: _selectedIndices.contains(index),
-                  onChanged: (checked) {
-                    setState(() {
-                      if (checked == true) {
-                        _selectedIndices.add(index);
-                      } else {
-                        _selectedIndices.remove(index);
-                      }
-                    });
-                  },
-                )
-              : _reorderMode
-              ? ReorderableDragStartListener(
-                  index: index,
-                  child: SizedBox(
-                    width: _kQueueDensity.leadingSlotWidth,
-                    height: _kQueueDensity.leadingSlotHeight,
-                    child: Center(
-                      child: Icon(
-                        Icons.drag_handle,
-                        size: 20,
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ),
-                )
-              : SizedBox(
-                  width: _kQueueDensity.leadingSlotWidth,
-                  height: _kQueueDensity.leadingSlotHeight,
-                  child: Align(
-                    alignment: Alignment.centerRight,
-                    child: isCurrent
-                        ? Icon(
-                            Icons.play_arrow_rounded,
-                            color: theme.colorScheme.primary,
-                            size: 20,
-                          )
-                        : Text(
-                            '${index + 1}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: theme.colorScheme.onSurfaceVariant,
-                            ),
-                          ),
-                  ),
-                ),
-        ),
-      ),
+    // key 给到 QueueRow 本身（= 列表条目），排序模式下 ReorderableListView 靠它定位。
+    return QueueRow(
+      key: key,
+      song: song,
+      index: index,
+      isCurrent: isCurrent,
+      isPlaying: isCurrent && vm.isPlaying,
+      isDimmed: isDimmed,
+      deleteMode: _deleteMode,
+      reorderMode: _reorderMode,
+      selected: _selectedIndices.contains(index),
+      onTap: _deleteMode
+          ? () => _toggleSelected(index)
+          : (isCurrent ? null : () => vm.jumpTo(_toLogicalIndex(index))),
+      onSelectedChanged: (_) => _toggleSelected(index),
+      onSecondaryTap: (rowContext) => _showRowMenu(rowContext, index),
     );
+  }
+
+  void _toggleSelected(int index) {
+    setState(() {
+      if (!_selectedIndices.remove(index)) _selectedIndices.add(index);
+    });
   }
 }

@@ -26,8 +26,10 @@ class HoverPlayAvatar extends StatefulWidget {
     this.size = kSize,
   });
 
-  /// 与 `SongTile` 舒适档封面同宽的默认直径。
-  static const double kSize = 44;
+  /// 默认直径 = M3 的 avatar token 40（`ListDensity.comfortable.avatarSize`）。
+  ///
+  /// ⚠️ 不要跟着 `coverSize`（56）走：M3 的 list item 里图片是 56×56、头像才是 40×40。
+  static const double kSize = 40;
 
   /// 实际边长；紧凑列表传列表密度的封面尺寸。
   final double size;
@@ -67,6 +69,8 @@ class _HoverPlayAvatarState extends State<HoverPlayAvatar> {
       child: Text(
         widget.label.isNotEmpty ? widget.label[0].toUpperCase() : '?',
         style: TextStyle(
+          // 首字母跟着直径缩放：两档直径差 24，写死字号会让舒适档看着空。
+          fontSize: widget.size * 0.4,
           color: theme.colorScheme.onPrimaryContainer,
           fontWeight: FontWeight.bold,
         ),

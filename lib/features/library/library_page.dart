@@ -595,7 +595,11 @@ class _LibraryPageState extends State<LibraryPage> {
         type: MaterialType.transparency,
         clipBehavior: Clip.hardEdge,
         child: ListView.builder(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+          // 文件夹卡片与下方歌曲行**共享同一条外缘**（左 kListInset / 右
+          // kListEndInset）：卡片比自己单排时窄一圈，圆角+描边一对比就露馅。
+          // 卡内文字由 ListTile 自带的 16 内缩，与歌曲行的 16 同值，两块的
+          // 内容左缘都在 32。
+          padding: const EdgeInsets.fromLTRB(kListInset, 4, kListEndInset, 4),
           shrinkWrap: true,
           itemCount: _musicFolders.length,
           itemBuilder: (context, index) {
@@ -606,31 +610,35 @@ class _LibraryPageState extends State<LibraryPage> {
               child: CardSurface(
                 child: ListTile(
                   dense: true,
+                  // 与其它行一致：左右都 16（默认的 end 24 是非对称的）。
+                  contentPadding: const EdgeInsetsDirectional.only(
+                    start: 16,
+                    end: 16,
+                  ),
                   leading: const Icon(Icons.folder),
                   title: Text(
                     folder,
                     style: theme.textTheme.bodySmall,
                     overflow: TextOverflow.ellipsis,
                   ),
-                  // 整个 trailing（刷新 + 移除）整体向左平移 1.5pt。
-                  trailing: Transform.translate(
-                    offset: const Offset(-1.5, 0),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (!_viewModel.isScanning)
-                          IconButton(
-                            icon: const Icon(Icons.refresh, size: 18),
-                            tooltip: context.l10n.libraryRescanFolder,
-                            onPressed: () => _viewModel.rescanFolder(folder),
-                          ),
+                  // 两个 IconButton 都是 40×40（M3 minimumSize）、图标居中，
+                  // 行尾内边距与歌曲行相同（16）→ 与 SongTile 的「更多」按钮
+                  // 中心对齐。曾经整体左移 1.5pt 补偿，反而导致两者差 1.5px。
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (!_viewModel.isScanning)
                         IconButton(
-                          icon: const Icon(Icons.delete_outline, size: 18),
-                          tooltip: context.l10n.libraryRemoveFolder,
-                          onPressed: () => _removeFolder(folder),
+                          icon: const Icon(Icons.refresh, size: 18),
+                          tooltip: context.l10n.libraryRescanFolder,
+                          onPressed: () => _viewModel.rescanFolder(folder),
                         ),
-                      ],
-                    ),
+                      IconButton(
+                        icon: const Icon(Icons.delete_outline, size: 18),
+                        tooltip: context.l10n.libraryRemoveFolder,
+                        onPressed: () => _removeFolder(folder),
+                      ),
+                    ],
                   ),
                 ),
               ),
@@ -674,12 +682,9 @@ class _LibraryPageState extends State<LibraryPage> {
         clipBehavior: Clip.hardEdge,
         child: ListView.builder(
           controller: _songScrollController,
-          padding: const EdgeInsets.fromLTRB(
-            kContentInset,
-            4,
-            kContentInset,
-            16,
-          ),
+          // 左侧：容器 16 + 行内 16 = 内容左缘 32（比标题、网格再内缩一圈）。
+          // 右侧 14：给 IndexScrollbar（命中区 14）让出通道，滑块不压高亮带。
+          padding: const EdgeInsets.fromLTRB(kListInset, 4, kListEndInset, 16),
           itemExtent: density.rowHeight,
           itemCount: songs.length,
           itemBuilder: (context, index) {

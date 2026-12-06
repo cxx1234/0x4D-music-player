@@ -16,6 +16,7 @@ import '../../core/constants/list_density.dart';
 import '../../widgets/detail_header.dart';
 import '../../widgets/detail_top_bar.dart';
 import '../../widgets/list_density_builder.dart';
+import '../../widgets/row_drag_handle.dart';
 import '../../widgets/song_tile.dart';
 import '../song_info/song_info_dialog.dart';
 import 'add_songs_sheet.dart';
@@ -32,7 +33,8 @@ class PlaylistDetailPage extends StatefulWidget {
   State<PlaylistDetailPage> createState() => _PlaylistDetailPageState();
 }
 
-class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
+class _PlaylistDetailPageState extends State<PlaylistDetailPage>
+    with SingleTickerProviderStateMixin {
   List<Song> _songs = [];
   bool _loading = true;
   bool _reorderMode = false;
@@ -45,6 +47,17 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
 
   /// 折叠进度：0 = 展开（顶栏不显示标题），1 = 折叠。
   final _titleOpacity = ValueNotifier<double>(0);
+
+  /// 排序模式切换的过渡：0 = 封面，1 = 拖拽把手。行首块随它交叉淡入淡出。
+  ///
+  /// 用页面持有的控制器而不是 `AnimatedSwitcher`/`AnimatedOpacity`：切模式会
+  /// 换掉整个 ListView（`ReorderableListView` ↔ `ListView`），行是全新 element，
+  /// 隐式动画拿到的是目标值、不会播。显式控制器在页面这一层，行的 element 新旧
+  /// 都不影响它按当前值渲染。
+  late final AnimationController _reorderAnim = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 180),
+  );
 
   @override
   void initState() {
@@ -77,6 +90,7 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
     _songsSub?.cancel();
     _scroll.dispose();
     _titleOpacity.dispose();
+    _reorderAnim.dispose();
     super.dispose();
   }
 
@@ -106,7 +120,10 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
     ]);
     if (!mounted) return;
     // 名称排序后退出手动排序模式，列表按新顺序呈现（新顺序由实时查询驱动）。
-    if (_reorderMode) setState(() => _reorderMode = false);
+    if (_reorderMode) {
+      setState(() => _reorderMode = false);
+      _reorderAnim.value = 0;
+    }
   }
 
   Future<void> _addSongs() async {
@@ -218,6 +235,11 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
 
   void _toggleReorderMode() {
     setState(() => _reorderMode = !_reorderMode);
+    if (_reorderMode) {
+      _reorderAnim.forward();
+    } else {
+      _reorderAnim.reverse();
+    }
   }
 
   @override
@@ -382,74 +404,67 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
     bool isCurrent,
     ListDensity density,
   ) {
-    return SongTile(
+    final row = SongTile(
       key: ValueKey(song.id),
       song: song,
       density: density,
       isCurrentSong: isCurrent,
       isPlaying: isCurrent && ServiceLocator.player.isPlaying,
-      // 排序模式下关掉右键：行左槽已经是拖拽把手，再弹菜单只会打架。
+      // 排序模式下关掉右键与 ⋮：整行都是拖拽命中区，菜单点击会被拖拽吞掉。
       contextMenuEnabled: !_reorderMode,
-      onTap: () =>
-          ServiceLocator.player.playFromList(_songs, startIndex: index),
+      // 排序模式下点击不会播放：指针一按下就被拖拽识别器接管。这里仍给一个非空
+      // 回调，是因为 InkWell 的 enabled 只看 onTap 之类的回调是否为空 —— 传 null
+      // 会连 hover 高亮和光标一起消失。
+      onTap: _reorderMode
+          ? () {}
+          : () => ServiceLocator.player.playFromList(_songs, startIndex: index),
       leading: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          // 固定宽度槽位：序号与拖拽把手同宽、居中，切换排序模式宽度不跳动。
-          // 排序模式下整个槽位都是拖拽命中区。
-          if (_reorderMode)
-            ReorderableDragStartListener(
-              index: index,
-              child: SizedBox(
-                width: density.leadingSlotWidth,
-                height: density.leadingSlotHeight,
-                child: Center(
-                  child: Icon(
-                    Icons.drag_handle,
-                    size: 20,
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ),
-            )
-          else
-            // 序号靠右对齐：间距不随位数变化（与 SongTile 内置序号槽位同一规则）。
-            SizedBox(
-              width: density.leadingSlotWidth,
-              height: density.leadingSlotHeight,
-              child: Align(
-                alignment: Alignment.centerRight,
-                child: Text(
-                  '${index + 1}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: isCurrent
-                        ? theme.colorScheme.primary
-                        : theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ),
-            ),
-          // 与「封面 → 标题」同宽：一行里两种间距必须相等，否则视觉上会歪。
-          SizedBox(width: density.titleGap),
+          // 排序模式下封面位换成把手：同一个盒子、同一个位置，进出模式时行内容
+          // 不跳动，也不需要额外的序号槽。这里只是视觉提示，命中区是整行
+          //（见方法末尾的包装）。封面与把手叠放，按 [_reorderAnim] 交叉淡入。
           SizedBox(
             width: density.coverSize,
             height: density.coverSize,
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(density.coverRadius),
-              child: CachedAlbumArt(
-                albumArtFilePath: song.albumArtFilePath,
-                hasEmbeddedArt: song.hasEmbeddedArt == 1,
-                size: density.coverSize,
-                borderRadius: density.coverRadius,
-              ),
+            child: AnimatedBuilder(
+              animation: _reorderAnim,
+              builder: (context, _) {
+                final t = Curves.easeOut.transform(_reorderAnim.value);
+                return Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    Opacity(
+                      opacity: 1 - t,
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(
+                          density.coverRadius,
+                        ),
+                        child: CachedAlbumArt(
+                          albumArtFilePath: song.albumArtFilePath,
+                          hasEmbeddedArt: song.hasEmbeddedArt == 1,
+                          size: density.coverSize,
+                          borderRadius: density.coverRadius,
+                        ),
+                      ),
+                    ),
+                    if (t > 0)
+                      Opacity(
+                        opacity: t,
+                        child: RowDragHandle(
+                          width: density.coverSize,
+                          height: density.coverSize,
+                        ),
+                      ),
+                  ],
+                );
+              },
             ),
           ),
-          // 行首块尾部补白：只把「封面 → 标题」补到 titleGap，右侧间距不变。
-          SizedBox(width: density.leadingEndPadding),
         ],
       ),
+      // 三点在排序模式下置灰但保留：按钮消失会让行内容突然变宽，很突兀。
+      menuEnabled: !_reorderMode,
       menuBuilder: (song) => [
         PopupMenuItem(value: 'play', child: Text(context.l10n.playerPlay)),
         PopupMenuItem(
@@ -467,6 +482,14 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
           await showSongInfoDialog(context, song.id);
         }
       },
+    );
+    // 排序模式：**整行**都是拖拽命中区（以前只有封面那一小块）。
+    // `ReorderableListView` 要求条目本身带 key，所以 key 落在这层包装上。
+    if (!_reorderMode) return row;
+    return ReorderableDragStartListener(
+      key: ValueKey('reorder-${song.id}'),
+      index: index,
+      child: row,
     );
   }
 }

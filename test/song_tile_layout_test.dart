@@ -170,10 +170,10 @@ void main() {
     });
   }
 
-  testWidgets('序号右对齐：位数不同时右缘位置不变', (tester) async {
-    // 居中时 1 位数两侧各空 11、3 位数只空 4，序号到封面/标题的间距会随位数变；
-    // 右对齐后序号右缘固定，间距恒等于 ListDensity.titleGap。
-    Future<double> rightEdgeOf(String label) async {
+  testWidgets('序号在固定槽位内居中：位数不同时槽位中心不变', (tester) async {
+    // 槽宽固定（两档同为 ListDensity.leadingSlotWidth），数字在槽内居中；
+    // 位数只改变字形宽度，槽位中心（以及封面 / 标题的左缘）必须一动不动。
+    Future<double> centreOf(String label) async {
       await tester.pumpWidget(
         localizedApp(
           home: Scaffold(
@@ -190,11 +190,11 @@ void main() {
           ),
         ),
       );
-      return tester.getRect(find.text(label)).right;
+      return tester.getRect(find.text(label)).center.dx;
     }
 
-    final oneDigit = await rightEdgeOf('1');
-    final threeDigits = await rightEdgeOf('123');
+    final oneDigit = await centreOf('1');
+    final threeDigits = await centreOf('123');
     expect(threeDigits, closeTo(oneDigit, 0.5));
   });
 
@@ -243,5 +243,18 @@ void main() {
     expect(find.text('Track 1'), findsNothing);
     expect(_textContaining('Track 1 · 歌手'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('行内容左右都是 16（不沿用 M3 默认的 end 24）', (tester) async {
+    // 行首的 16 是 M3 的 list item leading-space（高亮带边缘 → leading），必须由行
+    // 自己给；行尾同样 16 —— Flutter 的 M3 默认是 start 16 / end 24，与 token 的
+    // 16/16 不符（flutter/flutter#141919）。
+    await _pumpList(tester, [_song(1, artist: '歌手')]);
+
+    final padding =
+        tester.widget<ListTile>(find.byType(ListTile)).contentPadding
+            as EdgeInsetsDirectional;
+    expect(padding.start, 16);
+    expect(padding.end, 16);
   });
 }
