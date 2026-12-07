@@ -32,6 +32,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   reads sharper on the larger artwork.
 
 ### Fixed
+- Importing a playlist no longer crashes when the picker returns several files.
+  The dialog allowed multiple selection, but the import flow then read
+  `files.single`, which throws once two `.m3u8` files are chosen (import maps one
+  file to one target playlist, so multi-select has no meaning there). The picker
+  now uses `FilePicker.pickFile`, which turns the native panel into a
+  single-selection dialog, and the path comes from a nullable `PlatformFile`
+  instead of a one-element list.
 - The playlist page's empty state (icon, "No playlists yet" and the "Tap + in the
   top right" hint) now sits centered in the space left below the Favorites card
   instead of hugging the card with a large gap underneath. It is laid out in a

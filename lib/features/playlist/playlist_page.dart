@@ -147,12 +147,14 @@ class _PlaylistPageState extends State<PlaylistPage> {
   }
 
   Future<void> _importM3u() async {
-    final files = await FilePicker.pickFiles(
+    // 一次只导入一个播放列表：`pickFile` 让原生面板禁用多选，避免用户选中
+    // 多个文件后没有对应的处理流程（导入结果是「一个 m3u → 一个目标列表」）。
+    final file = await FilePicker.pickFile(
       dialogTitle: context.l10n.playlistImport,
       type: FileType.custom,
       allowedExtensions: const ['m3u', 'm3u8'],
     );
-    final filePath = files.isEmpty ? null : files.single.path;
+    final filePath = file?.path;
     if (filePath == null || !mounted) return;
 
     final M3uMatchReport imported;
