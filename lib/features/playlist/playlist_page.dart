@@ -580,35 +580,40 @@ class _PlaylistPageState extends State<PlaylistPage> {
     );
   }
 
-  /// 没有自建播放列表时的空态提示（展示在“我的收藏”卡片下方）。
+  /// 没有自建播放列表时的空态提示（居中于“我的收藏”卡片下方的剩余空间）。
   Widget _buildEmptyState(ThemeData theme) {
-    return Container(
-      width: double.infinity,
+    return Padding(
       padding: const EdgeInsets.symmetric(horizontal: kPageInset, vertical: 32),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(Icons.playlist_play, size: 56, color: theme.colorScheme.primary),
-          const SizedBox(height: 12),
-          Text(
-            context.l10n.playlistListEmpty,
-            style: theme.textTheme.titleMedium,
-          ),
-          const SizedBox(height: 8),
-          Text(
-            context.l10n.playlistListEmptyHint,
-            textAlign: TextAlign.center,
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
+      child: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.playlist_play,
+              size: 56,
+              color: theme.colorScheme.primary,
             ),
-          ),
-          const SizedBox(height: 16),
-          FilledButton.icon(
-            onPressed: _createPlaylist,
-            icon: const Icon(Icons.add),
-            label: Text(context.l10n.playlistNew),
-          ),
-        ],
+            const SizedBox(height: 12),
+            Text(
+              context.l10n.playlistListEmpty,
+              style: theme.textTheme.titleMedium,
+            ),
+            const SizedBox(height: 8),
+            Text(
+              context.l10n.playlistListEmptyHint,
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 16),
+            FilledButton.icon(
+              onPressed: _createPlaylist,
+              icon: const Icon(Icons.add),
+              label: Text(context.l10n.playlistNew),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -626,9 +631,13 @@ class _PlaylistPageState extends State<PlaylistPage> {
                 : _buildFavoritesCard(theme),
           ),
         ),
-        // 没有自建播放列表时，在收藏卡片下方给出空态提示。
+        // 没有自建播放列表时，收藏卡片下方给出空态提示；用剩余空间撑满并居中，
+        // 与其他页面的空态一致（否则会贴在卡片下方、下面空一大片）。
         if (!_searchActive && playlists.isEmpty)
-          SliverToBoxAdapter(child: _buildEmptyState(theme)),
+          SliverFillRemaining(
+            hasScrollBody: false,
+            child: _buildEmptyState(theme),
+          ),
         if (playlists.isNotEmpty) ...[
           SliverToBoxAdapter(
             child: Padding(

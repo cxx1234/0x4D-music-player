@@ -31,6 +31,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Cover corner radius dropped two steps: `coverSize × 14%` → `9%` (5 at 56), which
   reads sharper on the larger artwork.
 
+### Fixed
+- The playlist page's empty state (icon, "No playlists yet" and the "Tap + in the
+  top right" hint) now sits centered in the space left below the Favorites card
+  instead of hugging the card with a large gap underneath. It is laid out in a
+  `SliverFillRemaining` and centered, so it matches the empty states on the
+  library, favorites and playlist detail pages.
+
 ## [0.5.11] - 2026-12-06
 
 ### Added

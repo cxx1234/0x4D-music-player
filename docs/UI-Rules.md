@@ -1109,3 +1109,16 @@
   菜单的「播放全部」与头像共用 `_playAllSongs`，空列表回落 `artistNoPlayable`。
 - 回归测试：`test/hover_play_avatar_test.dart`（隐藏态点击穿透、悬停显形并触
   发播放、移出后隐藏、键盘 Tab 显形并激活、触屏与空歌手不构建）。
+
+## 23. 空态一律居中（2026-12-07）
+
+- 空态（图标 + 标题 + 灰色提示 + 操作按钮）一律**水平、垂直都居中**在它可用的
+  区域里：音乐库 / 收藏 / 播放列表详情用 `Expanded(Center(Column(mainAxisAlignment:
+  center)))`，搜索无结果用 `SearchEmptyState`。
+- **播放列表页是唯一带前置内容的空态**：「我的收藏」卡片常驻，所以空态放在卡片
+  之后的 `SliverFillRemaining(hasScrollBody: false)` 里，用一个 `Center` 在**剩余
+  空间**中居中。用 `SliverToBoxAdapter` 会让提示贴着卡片、下面空一大片（2026-12-07
+  修正）。加内容时留好 `hasScrollBody: false` 的高度预算：最小窗口（640×520）下
+  卡片下方约 287px，空态自然高度约 241px。
+- 水平居中的前提是整块拿到列表的**满宽约束**：原先 `Container(width: double.infinity)`
+  只做这件事，改成 `Padding` + `Center` 后由 sliver 的 tight width 保证。
