@@ -35,6 +35,12 @@ class _ShellPageState extends State<ShellPage> {
   /// （State / 滚动位置 / 搜索状态保留）。
   final Set<NavigationItem> _visited = {NavigationItem.library};
 
+  /// 专辑 / 歌手页的 widget 实例：参数（controller）恒定，缓存后每帧返回**同一个
+  /// 对象**，Element 才会命中 identical-widget 短路（`docs/Pitfalls.md` C21），
+  /// Shell 重建不会顺带重建这两页。音乐库页的 `isInitialized` 会变，不能这样缓存。
+  late final _albumsPage = AlbumsPage(controller: widget.controller);
+  late final _artistsPage = ArtistsPage(controller: widget.controller);
+
   @override
   void initState() {
     super.initState();
@@ -74,9 +80,9 @@ class _ShellPageState extends State<ShellPage> {
           controller: widget.controller,
         );
       case NavigationItem.albums:
-        return const AlbumsPage();
+        return _albumsPage;
       case NavigationItem.artists:
-        return const ArtistsPage();
+        return _artistsPage;
       case NavigationItem.playlists:
         return PlaylistPage(controller: widget.controller);
       case NavigationItem.settings:

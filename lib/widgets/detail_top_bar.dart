@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 
 import '../core/constants/layout.dart';
 import '../core/navigation/route_observer.dart';
+import '../core/utils/logger.dart';
 import '../l10n/l10n.dart';
 
 /// 详情页顶部栏：返回键 + 左对齐标题 + 可选操作，替代二级页的 M3 AppBar。
@@ -218,15 +219,23 @@ class _DetailTopBarState extends State<DetailTopBar> with RouteAware {
 
   /// 仅 macOS：DetailTopBar 出现/销毁时同步原生顶栏拦截开关。
   void _setTopBarGuard(bool enabled) {
-    if (defaultTargetPlatform == TargetPlatform.macOS) {
-      _channel.invokeMethod('setTopBarGuard', enabled);
-    }
+    if (defaultTargetPlatform != TargetPlatform.macOS) return;
+    _invokeQuietly('setTopBarGuard', enabled);
   }
 
   /// 仅 macOS：上报 actions 组宽度（逻辑像素），原生按右缘反推拦截区。
   void _reportActionsWidth(double width) {
-    if (defaultTargetPlatform == TargetPlatform.macOS) {
-      _channel.invokeMethod('setActionsWidth', width);
-    }
+    if (defaultTargetPlatform != TargetPlatform.macOS) return;
+    _invokeQuietly('setActionsWidth', width);
+  }
+
+  /// 窗口通道兜底：通道缺失 / 异常只记日志，不把未捕获异步异常抡给 zone。
+  void _invokeQuietly(String method, Object? arguments) {
+    _channel.invokeMethod<void>(method, arguments).catchError((
+      Object e,
+      StackTrace s,
+    ) {
+      AppLogger.warning('Window', 'Channel $method failed', e, s);
+    });
   }
 }

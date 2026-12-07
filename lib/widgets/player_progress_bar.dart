@@ -10,12 +10,16 @@ class PlayerProgressBar extends StatefulWidget {
   final ValueChanged<Duration> onSeek;
   final ThemeData theme;
 
+  /// 没有可播放曲目时传 false：滑块变禁用态（不发 seek）。
+  final bool enabled;
+
   const PlayerProgressBar({
     super.key,
     required this.position,
     required this.duration,
     required this.onSeek,
     required this.theme,
+    this.enabled = true,
   });
 
   @override
@@ -75,12 +79,19 @@ class _PlayerProgressBarState extends State<PlayerProgressBar> {
           child: Slider(
             value: sliderValue,
             max: maxMs,
-            onChangeStart: (v) => setState(() => _dragMs = v),
-            onChanged: (v) => setState(() => _dragMs = v),
-            onChangeEnd: (v) {
-              setState(() => _dragMs = null);
-              widget.onSeek(Duration(milliseconds: v.round()));
-            },
+            // onChanged 为 null 时 Slider 自带禁用态配色。
+            onChangeStart: widget.enabled
+                ? (v) => setState(() => _dragMs = v)
+                : null,
+            onChanged: widget.enabled
+                ? (v) => setState(() => _dragMs = v)
+                : null,
+            onChangeEnd: widget.enabled
+                ? (v) {
+                    setState(() => _dragMs = null);
+                    widget.onSeek(Duration(milliseconds: v.round()));
+                  }
+                : null,
           ),
         ),
         Padding(

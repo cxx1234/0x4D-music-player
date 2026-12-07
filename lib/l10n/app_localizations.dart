@@ -605,7 +605,7 @@ abstract class AppLocalizations {
   /// Settings row subtitle.
   ///
   /// In en, this message translates to:
-  /// **'Pick an accent color or follow the system'**
+  /// **'Pick the interface accent color'**
   String get settingsAccentSubtitle;
 
   /// Settings row title.
@@ -643,6 +643,66 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The bar background fills left to right while playing'**
   String get settingsNowPlayingFillSubtitle;
+
+  /// Settings row title (Appearance section).
+  ///
+  /// In en, this message translates to:
+  /// **'List density'**
+  String get settingsListDensityTitle;
+
+  /// Settings row subtitle; names the lists the setting applies to.
+  ///
+  /// In en, this message translates to:
+  /// **'Row height for song and artist lists'**
+  String get settingsListDensitySubtitle;
+
+  /// Settings row title (Appearance section); the cover grid on the album and playlist pages.
+  ///
+  /// In en, this message translates to:
+  /// **'Grid size'**
+  String get settingsGridSizeTitle;
+
+  /// Settings row subtitle; names the pages the cover grid size applies to.
+  ///
+  /// In en, this message translates to:
+  /// **'Cover grid on the album and playlist pages'**
+  String get settingsGridSizeSubtitle;
+
+  /// No description provided for @gridSizeSmall.
+  ///
+  /// In en, this message translates to:
+  /// **'Small'**
+  String get gridSizeSmall;
+
+  /// No description provided for @gridSizeMedium.
+  ///
+  /// In en, this message translates to:
+  /// **'Medium'**
+  String get gridSizeMedium;
+
+  /// No description provided for @gridSizeLarge.
+  ///
+  /// In en, this message translates to:
+  /// **'Large'**
+  String get gridSizeLarge;
+
+  /// No description provided for @gridSizeExtraLarge.
+  ///
+  /// In en, this message translates to:
+  /// **'Extra large'**
+  String get gridSizeExtraLarge;
+
+  /// List density option: two-line rows.
+  ///
+  /// In en, this message translates to:
+  /// **'Comfortable'**
+  String get listDensityComfortable;
+
+  /// List density option: single-line rows.
+  ///
+  /// In en, this message translates to:
+  /// **'Compact'**
+  String get listDensityCompact;
 
   /// Settings row that opens the log viewer.
   ///
@@ -1244,6 +1304,12 @@ abstract class AppLocalizations {
   /// **'Scan failed: {error}'**
   String libraryScanFailed(String error);
 
+  /// SnackBar shown when a scan request (e.g. force rescan from settings) is dropped because another scan is running.
+  ///
+  /// In en, this message translates to:
+  /// **'A scan is already running, please wait'**
+  String get libraryScanInProgress;
+
   /// Generic save action.
   ///
   /// In en, this message translates to:
@@ -1796,11 +1862,17 @@ abstract class AppLocalizations {
   /// **'Queue'**
   String get playerQueueTab;
 
-  /// Empty now-playing page hint.
+  /// Empty now-playing page hint: the play button starts playback from the library.
   ///
   /// In en, this message translates to:
-  /// **'Pick a song to start playing'**
+  /// **'Press play to start from your library'**
   String get playerPickSongToStart;
+
+  /// Player: empty-queue play button tooltip and CTA that starts playback with the whole library at a random position.
+  ///
+  /// In en, this message translates to:
+  /// **'Play random from library'**
+  String get playerPlayRandomLibrary;
 
   /// Toolbar label above the lyrics view.
   ///

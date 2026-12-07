@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:txvziwm/app/theme.dart';
+import 'package:txvziwm/core/constants/list_density.dart';
 import 'package:txvziwm/features/settings/widgets/option_row.dart';
 
 /// `OptionRow` 的行高 / 内边距 / 右对齐契约。
@@ -98,7 +99,7 @@ void main() {
     );
   });
 
-  testWidgets('标题/副标题字号与设置行约定一致', (tester) async {
+  testWidgets('标题/副标题与歌曲行同一套排版（不再手写字号）', (tester) async {
     await tester.pumpWidget(
       app(
         OptionRow(
@@ -110,13 +111,17 @@ void main() {
       ),
     );
 
-    // 用实际解析后的主题取值（AppTheme 的 TextTheme 可能没写字号）。
+    // 唯一出处是 ListDensity：这里断言的是「设置行有没有去取那一对样式」。
+    // 历史 bug 就是这里手写了 11pt 的 bodySmall，而歌曲行是 12.5，两页对不上。
     final resolved = Theme.of(tester.element(find.byType(OptionRow)));
+    final expectedTitle = ListDensity.titleStyle(resolved);
+    final expectedSubtitle = ListDensity.subtitleStyle(resolved);
     final title = tester.widget<Text>(find.text('标题'));
-    expect(title.style?.fontSize, resolved.textTheme.titleMedium?.fontSize);
+    expect(title.style?.fontSize, expectedTitle.fontSize);
+    expect(title.style?.fontWeight, expectedTitle.fontWeight);
     final subtitle = tester.widget<Text>(find.text('副标题'));
-    expect(subtitle.style?.fontSize, 11);
-    expect(subtitle.style?.color, resolved.colorScheme.onSurfaceVariant);
+    expect(subtitle.style?.fontSize, expectedSubtitle.fontSize);
+    expect(subtitle.style?.color, expectedSubtitle.color);
     expect(subtitle.maxLines, 1);
   });
 }

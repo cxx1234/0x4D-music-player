@@ -1,14 +1,20 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
+import '../../core/constants/list_density.dart';
 import '../../core/database/database.dart';
 import '../../core/services/player_service.dart';
 import '../../l10n/app_localizations.dart';
 import '../../l10n/l10n.dart';
 import '../../widgets/context_menu.dart';
-import '../../widgets/song_tile.dart';
 import '../song_info/song_info_dialog.dart';
+import 'queue_row.dart';
 import 'player_ui_state.dart';
 import 'player_view_model.dart';
+
+/// 列表上下边缘淡出的高度：行内容淡到透明（露出播放页底片），不是压一层实色。
+const double _kQueueEdgeFade = 24;
 
 /// 队列底部状态行文案：跟随循环/随机模式变化。
 ///
@@ -95,9 +101,9 @@ class _QueueViewState extends State<QueueView> {
   final Set<int> _selectedIndices = {};
   late final ScrollController _scrollController;
 
-  // 顶部边缘淡出：列表滚离顶部时淡入（回顶消失）。
+  // 列表上方/下方是否还有内容：只在被裁掉的那一侧做边缘淡出。
   bool _topFaded = false;
-  // 底部边缘淡出：列表滚离底部时淡入（回底消失）。
+  // 列表是否已滚到底（状态行据此显示「· 到底了」）。
   bool _bottomFaded = false;
 
   // 「定位」按钮：当前高亮项不在视口内时显示。
@@ -109,6 +115,9 @@ class _QueueViewState extends State<QueueView> {
   // 定位请求去重：同一帧内多次触发只排一次 post-frame 回调（队列被替换时会
   // 连发多次通知，每次都排一个 animateTo 会相互打架）。
   bool _scrollScheduled = false;
+
+  // 边缘状态刷新去重（ScrollMetricsNotification 可能在布局期间连发）。
+  bool _refreshScheduled = false;
 
   PlayerViewModel get vm => widget.viewModel;
   ThemeData get theme => widget.theme;
@@ -141,19 +150,18 @@ class _QueueViewState extends State<QueueView> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (widget.locateOnOpen) {
         // 点「播放列表」按钮新打开队列：当前播放项不在视口（等同「定位」按钮
-        // 可见）→ 自动定位到当前项；已在视口内则仅同步边缘淡出。
+        // 可见）→ 自动定位到当前项。
         if (_scrollController.hasClients &&
             !_isCurrentInView(_scrollController.position)) {
           _scrollToCurrent();
-        } else {
-          _refreshFadeState();
         }
       } else if (follow) {
         _scrollToCurrent();
-      } else {
-        // 恢复位置后按偏移重算边缘淡出（避免遮罩残留）。
-        _refreshFadeState();
       }
+      // 无论走哪条分支都按真实位置同步一次：`_scrollToCurrent` 在「当前项已经
+      // 在目标位置」时不会移动，也就不会发出滚动通知 —— 少了这一次，边缘淡出
+      // 要等用户真正滚动/窗口重绘后才出现。
+      _refreshScrollState();
     });
   }
 
@@ -178,11 +186,21 @@ class _QueueViewState extends State<QueueView> {
     super.dispose();
   }
 
-  // 队列固定行高：itemExtent 保证滚动偏移精确（index * extent），
+  // 队列固定紧凑档：itemExtent 保证滚动偏移精确（index * extent），
   // 不会像“逐行估算高度”那样在大列表下累积误差导致高亮滚动失效。
-  static const double _kQueueTileExtent = 72;
+  // 行高与行组件必须同源，都读 [_kQueueDensity]。
+  static const ListDensity _kQueueDensity = ListDensity.queue;
+  static double get _kQueueTileExtent => _kQueueDensity.rowHeight;
 
-  // 当前项距视口顶部的预留：避开顶部边缘淡出遮罩（约 32 高）。
+  /// 普通 / 排序两个列表**必须**用同一份内边距：排序模式换的是列表类型，
+  /// 内边距各写一份就会在切模式时左右跳一下（列表行由行首 16 兜着，但高亮带
+  /// 和滚动条通道会变）。
+  static const EdgeInsets _kQueueListPadding = EdgeInsets.symmetric(
+    vertical: 4,
+    horizontal: 16,
+  );
+
+  // 当前项距视口顶部的预留：避开顶部边缘淡出（约 24 高）。
   static const double _kCurrentTopInset = 30;
 
   /// 排一次"定位到当前播放项"（一帧内多次调用只生效一次）。
@@ -227,12 +245,12 @@ class _QueueViewState extends State<QueueView> {
         _selectedIndices.clear();
       }
       _reorderMode = false;
-      // 模式切换后列表重建，边缘淡出状态一并复位。
+      // 模式切换后列表重建，边缘状态一并复位。
       _topFaded = false;
       _bottomFaded = false;
     });
-    // 下一帧列表重建完成后，按当前滚动位置重新计算边缘淡出。
-    WidgetsBinding.instance.addPostFrameCallback((_) => _refreshFadeState());
+    // 下一帧列表重建完成后，按当前滚动位置重新计算边缘状态。
+    WidgetsBinding.instance.addPostFrameCallback((_) => _refreshScrollState());
   }
 
   void _toggleReorderMode() {
@@ -247,15 +265,28 @@ class _QueueViewState extends State<QueueView> {
       _topFaded = false;
       _bottomFaded = false;
     });
-    // 下一帧列表重建完成后，按当前滚动位置重新计算边缘淡出。
-    WidgetsBinding.instance.addPostFrameCallback((_) => _refreshFadeState());
+    // 下一帧列表重建完成后，按当前滚动位置重新计算边缘状态。
+    WidgetsBinding.instance.addPostFrameCallback((_) => _refreshScrollState());
   }
 
-  // 按当前滚动位置重新计算边缘淡出与定位按钮（模式切换/恢复后调用）。
-  void _refreshFadeState() {
+  /// 下一帧刷新边缘状态（去重）。
+  ///
+  /// `ScrollMetricsNotification` 可能在布局期间派发，直接 `setState` 会触发
+  /// 「build 期间 setState」；排到帧后统一处理。
+  void _scheduleRefreshScrollState() {
+    if (_refreshScheduled) return;
+    _refreshScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _refreshScheduled = false;
+      _refreshScrollState();
+    });
+  }
+
+  // 按当前滚动位置重新计算边缘状态与定位按钮（模式切换/恢复后调用）。
+  void _refreshScrollState() {
     if (!mounted || !_scrollController.hasClients) return;
     final position = _scrollController.position;
-    // 还没有滚动范围时 extentBefore/extentAfter 不可读（列表刚挂载）。
+    // 还没有滚动范围时 extentAfter 不可读（列表刚挂载）。
     if (!position.hasContentDimensions) return;
     final topFaded = position.extentBefore > 0;
     final bottomFaded = position.extentAfter > 0;
@@ -355,54 +386,45 @@ class _QueueViewState extends State<QueueView> {
 
     return Column(
       children: [
-        // 工具条：仅提供表面色背景，不再有滚动阴影。
+        // 工具条：不铺背景色（播放页整页底片直接透上来），也不再有滚动阴影。
         Material(
-          color: theme.colorScheme.surface,
+          type: MaterialType.transparency,
           child: _buildToolbar(queue.length),
         ),
+        // 列表：边缘淡出改成「行内容淡到透明」（ShaderMask + dstIn），不再压
+        // 一层 surface 色遮罩 —— 播放页背景是封面底片，实色遮罩会在底片上
+        // 切出一条硬边浅色带子。
         Expanded(
-          // 列表 + 顶部/底部边缘淡出遮罩（随滚动淡入/淡出）。
-          child: Stack(
-            children: [
-              Positioned.fill(
-                child: NotificationListener<ScrollNotification>(
-                  onNotification: _handleScroll,
-                  child: Material(
-                    type: MaterialType.transparency,
-                    clipBehavior: Clip.hardEdge,
-                    child: _reorderMode
-                        ? _buildReorderableList(queue)
-                        : _buildList(queue),
-                  ),
+          child: ShaderMask(
+            blendMode: BlendMode.dstIn,
+            // 必须每次 build 给一个新闭包：`RenderShaderMask` 的 setter 对
+            // 「相等」的 callback 直接 return、不 markNeedsPaint，而实例方法
+            // 的 tear-off 在多次 build 之间是 == 的 —— 用 tear-off 时窗口没
+            // 重绘，淡出就不会随滚动状态出现。
+            shaderCallback: (rect) =>
+                _buildEdgeFadeShader(rect, _topFaded, _bottomFaded),
+            child: NotificationListener<ScrollMetricsNotification>(
+              // 尺寸/范围变化（挂载、恢复位置、队列增删）不会发 ScrollNotification，
+              // 这里补一次，保证边缘淡出不用等用户滚动就正确。
+              onNotification: (_) {
+                _scheduleRefreshScrollState();
+                return false;
+              },
+              child: NotificationListener<ScrollNotification>(
+                onNotification: _handleScroll,
+                child: Material(
+                  type: MaterialType.transparency,
+                  clipBehavior: Clip.hardEdge,
+                  child: _reorderMode
+                      ? _buildReorderableList(queue)
+                      : _buildList(queue),
                 ),
               ),
-              // 顶部边缘淡出：滚离顶部时淡入（回顶消失）。
-              Positioned(
-                top: 0,
-                left: 0,
-                right: 0,
-                child: _buildFadeMask(visible: _topFaded, atTop: true),
-              ),
-              // 底部边缘淡出：滚离底部时淡入（回底消失）。
-              // 删除/排序模式下无状态行，隐藏底部遮罩避免盖住末尾内容。
-              if (!_deleteMode && !_reorderMode)
-                Positioned(
-                  bottom: 0,
-                  left: 0,
-                  right: 0,
-                  child: _buildFadeMask(visible: _bottomFaded, atTop: false),
-                ),
-            ],
+            ),
           ),
         ),
-        // 状态行：始终钉在底部。
-        if (!_deleteMode && !_reorderMode)
-          AnimatedContainer(
-            duration: const Duration(milliseconds: 200),
-            curve: Curves.easeOut,
-            color: theme.colorScheme.surface,
-            child: _buildFooter(),
-          ),
+        // 状态行：始终钉在底部，不铺背景色（底片直接透上来）。
+        if (!_deleteMode && !_reorderMode) _buildFooter(),
       ],
     );
   }
@@ -419,7 +441,7 @@ class _QueueViewState extends State<QueueView> {
     );
   }
 
-  // 滚动时实时保存偏移（供重开恢复）并更新两侧边缘淡出、定位按钮显隐。
+  // 滚动时实时保存偏移（供重开恢复）并更新「到底」状态、定位按钮显隐。
   bool _handleScroll(ScrollNotification notification) {
     final metrics = notification.metrics;
     // 持续写回：与 dispose 时机解耦（dispose 时 Scrollable 已 detach，读不到 offset）。
@@ -439,30 +461,6 @@ class _QueueViewState extends State<QueueView> {
       });
     }
     return false;
-  }
-
-  // 列表边缘淡出遮罩：表面色 → 透明，随滚动淡入淡出（柔和盖住内容边缘）。
-  Widget _buildFadeMask({required bool visible, required bool atTop}) {
-    return AnimatedOpacity(
-      opacity: visible ? 1 : 0,
-      duration: const Duration(milliseconds: 200),
-      curve: Curves.easeOut,
-      child: IgnorePointer(
-        child: Container(
-          height: 32,
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: atTop ? Alignment.topCenter : Alignment.bottomCenter,
-              end: atTop ? Alignment.bottomCenter : Alignment.topCenter,
-              colors: [
-                theme.colorScheme.surface,
-                theme.colorScheme.surface.withValues(alpha: 0),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
   }
 
   // 播放模式合并按钮三态图标：顺序 / 列表循环 / 随机循环。
@@ -583,6 +581,31 @@ class _QueueViewState extends State<QueueView> {
     );
   }
 
+  /// 上下边缘淡出的 shader：只把**被裁掉的那一侧**的 alpha 渐变到 0。
+  ///
+  /// [BlendMode.dstIn] 用 shader 的 alpha 乘行内容的 alpha，所以行是淡成
+  /// 透明（底片自然透出来），不会像实色遮罩那样在底片上留一条硬边色带。
+  Shader _buildEdgeFadeShader(Rect rect, bool topFaded, bool bottomFaded) {
+    const opaque = Color(0xFF000000);
+    const transparent = Color(0x00000000);
+    final height = rect.height;
+    if (height <= 0) {
+      return const LinearGradient(colors: [opaque, opaque]).createShader(rect);
+    }
+    final stop = math.min(_kQueueEdgeFade, height / 3) / height;
+    return LinearGradient(
+      begin: Alignment.topCenter,
+      end: Alignment.bottomCenter,
+      colors: [
+        topFaded ? transparent : opaque,
+        opaque,
+        opaque,
+        bottomFaded ? transparent : opaque,
+      ],
+      stops: [0, stop, 1 - stop, 1],
+    ).createShader(rect);
+  }
+
   Widget _buildFooter() {
     final icon = _queueFooterIcon(vm.repeatMode, vm.isShuffled);
     final text = queueFooterText(
@@ -619,7 +642,7 @@ class _QueueViewState extends State<QueueView> {
     return ListView.builder(
       controller: _scrollController,
       itemExtent: _kQueueTileExtent,
-      padding: const EdgeInsets.symmetric(vertical: 4),
+      padding: _kQueueListPadding,
       itemCount: queue.length,
       itemBuilder: (context, index) {
         final song = queue[index];
@@ -635,7 +658,7 @@ class _QueueViewState extends State<QueueView> {
     return ReorderableListView.builder(
       scrollController: _scrollController,
       itemExtent: _kQueueTileExtent,
-      padding: const EdgeInsets.symmetric(vertical: 4),
+      padding: _kQueueListPadding,
       buildDefaultDragHandles: false,
       itemCount: queue.length,
       onReorderItem: (oldIndex, newIndex) {
@@ -663,82 +686,28 @@ class _QueueViewState extends State<QueueView> {
     bool isDimmed = false,
     Key? key,
   }) {
-    // 随机模式下当前歌之前的已播部分置灰淡出（Apple Music 风格）。
-    return Opacity(
-      opacity: isDimmed ? 0.45 : 1.0,
-      child: SongTile(
-        key: key,
-        song: song,
-        isCurrentSong: isCurrent,
-        // 队列行以 leading（播放图标/序号）指示当前项，且不显示封面，
-        // 故 isPlaying 实际不参与绘制；仍按统一约定传入。
-        isPlaying: isCurrent && vm.isPlaying,
-        // 队列用 leading 指示当前项（播放图标/序号），隐藏行尾音量图标避免重复
-        showCurrentIndicator: false,
-        // 排序/删除模式下关掉右键：那两个模式里行上的手势已经是拖拽/勾选，
-        // 再弹一个只含「从队列移除」的菜单只会打架。
-        onSecondaryTap: (rowContext, song) => _showRowMenu(rowContext, index),
-        contextMenuEnabled: !_deleteMode && !_reorderMode,
-        onTap: _deleteMode
-            ? () {
-                setState(() {
-                  if (_selectedIndices.contains(index)) {
-                    _selectedIndices.remove(index);
-                  } else {
-                    _selectedIndices.add(index);
-                  }
-                });
-              }
-            : (isCurrent ? null : () => vm.jumpTo(_toLogicalIndex(index))),
-        leading: _deleteMode
-            ? Checkbox(
-                value: _selectedIndices.contains(index),
-                onChanged: (checked) {
-                  setState(() {
-                    if (checked == true) {
-                      _selectedIndices.add(index);
-                    } else {
-                      _selectedIndices.remove(index);
-                    }
-                  });
-                },
-              )
-            : _reorderMode
-            ? ReorderableDragStartListener(
-                index: index,
-                child: SizedBox(
-                  width: 36,
-                  height: 32,
-                  child: Center(
-                    child: Icon(
-                      Icons.drag_handle,
-                      size: 20,
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                ),
-              )
-            : SizedBox(
-                width: 36,
-                height: 32,
-                child: Center(
-                  child: isCurrent
-                      ? Icon(
-                          Icons.play_arrow_rounded,
-                          color: theme.colorScheme.primary,
-                          size: 20,
-                        )
-                      : Text(
-                          '${index + 1}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: theme.colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                ),
-              ),
-      ),
+    // key 给到 QueueRow 本身（= 列表条目），排序模式下 ReorderableListView 靠它定位。
+    return QueueRow(
+      key: key,
+      song: song,
+      index: index,
+      isCurrent: isCurrent,
+      isPlaying: isCurrent && vm.isPlaying,
+      isDimmed: isDimmed,
+      deleteMode: _deleteMode,
+      reorderMode: _reorderMode,
+      selected: _selectedIndices.contains(index),
+      onTap: _deleteMode
+          ? () => _toggleSelected(index)
+          : (isCurrent ? null : () => vm.jumpTo(_toLogicalIndex(index))),
+      onSelectedChanged: (_) => _toggleSelected(index),
+      onSecondaryTap: (rowContext) => _showRowMenu(rowContext, index),
     );
+  }
+
+  void _toggleSelected(int index) {
+    setState(() {
+      if (!_selectedIndices.remove(index)) _selectedIndices.add(index);
+    });
   }
 }

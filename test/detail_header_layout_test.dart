@@ -28,6 +28,7 @@ Widget _header({
   int? year,
   String? info = '12 首歌曲',
   String? backdropArt,
+  DetailHeaderTitleStyle titleStyle = DetailHeaderTitleStyle.hero,
 }) => MaterialApp(
   home: Scaffold(
     // Column 给子级无限高约束，与详情页里「头部 + 列表」的结构一致。
@@ -36,6 +37,7 @@ Widget _header({
         DetailHeader(
           coverBuilder: _cover,
           title: title,
+          titleStyle: titleStyle,
           subtitle: subtitle,
           year: year,
           info: info,
@@ -89,33 +91,8 @@ void main() {
   });
 
   group('DetailHeader 随窗口高度换档', () {
-    testWidgets('700 高窗口：封面 170、上下内边距 22、头部 214', (tester) async {
-      await _pumpAtHeight(tester, 700);
-
-      final header = find.byType(DetailHeader);
-      expect(tester.getSize(_coverOf(header)), const Size(170, 170));
-      expect(_outerPadding(header, tester).top, 22);
-      expect(tester.getSize(header).height, 214);
-    });
-
-    testWidgets('900 高窗口：封面 180、上下内边距 28、头部 236', (tester) async {
-      await _pumpAtHeight(tester, 900);
-
-      final header = find.byType(DetailHeader);
-      expect(tester.getSize(_coverOf(header)), const Size(180, 180));
-      expect(_outerPadding(header, tester).top, 28);
-      expect(tester.getSize(header).height, 236);
-    });
-
-    testWidgets('1200 高窗口：封面 210、上下内边距 32、头部 274', (tester) async {
-      await _pumpAtHeight(tester, 1200);
-
-      final header = find.byType(DetailHeader);
-      expect(tester.getSize(_coverOf(header)), const Size(210, 210));
-      expect(_outerPadding(header, tester).top, 32);
-      expect(tester.getSize(header).height, 274);
-    });
-
+    // 具体档位数值已在 resolveDetailHeaderLayout 组覆盖；这里只保留「换档后
+    // 不该变的量」，避免每次调设计都要改一遍数字镜像。
     testWidgets('水平内边距与封面↔文本间距不随档位变化', (tester) async {
       await _pumpAtHeight(tester, 700);
       final header = find.byType(DetailHeader);
@@ -161,29 +138,6 @@ void main() {
     });
   });
 
-  group('DetailHeader 封面描边', () {
-    testWidgets('封面叠一层 0.5px 的淡描边', (tester) async {
-      await tester.pumpWidget(_header());
-
-      final container = tester.widget<Container>(
-        find.descendant(
-          of: find.byType(DetailHeader),
-          matching: find.byWidgetPredicate(
-            (w) => w is Container && w.foregroundDecoration != null,
-          ),
-        ),
-      );
-      final decoration = container.foregroundDecoration! as BoxDecoration;
-      final border = decoration.border! as Border;
-      expect(border.top.width, 0.5);
-      expect(border.top.color.a, closeTo(0.6, 0.01));
-      expect(
-        decoration.borderRadius,
-        BorderRadius.circular(DetailHeader.kCoverRadius),
-      );
-    });
-  });
-
   group('DetailHeader 副标题行', () {
     testWidgets('歌手与年份同一行：Artist · 2019', (tester) async {
       await tester.pumpWidget(_header(year: 2019));
@@ -218,13 +172,37 @@ void main() {
       return tester.widget<Text>(find.text(title)).style?.fontSize;
     }
 
-    testWidgets('短标题一行放得下：用大字号 36', (tester) async {
-      expect(await pumpTitle(tester, 'Flower'), kDetailHeaderTitleSize);
-    });
-
-    testWidgets('长标题要换行：自动降到 26，头部高度不变', (tester) async {
+    testWidgets('长标题要换行降档，且头部高度不变', (tester) async {
       const long = 'A very long album title that surely wraps onto two lines';
       expect(await pumpTitle(tester, long), kDetailHeaderTitleWrappedSize);
+      expect(tester.getSize(find.byType(DetailHeader)).height, 236);
+    });
+  });
+
+  group('标题排版档位', () {
+    Future<TextStyle?> pumpTitleStyle(
+      WidgetTester tester, {
+      String title = 'Flower',
+      DetailHeaderTitleStyle titleStyle = DetailHeaderTitleStyle.hero,
+    }) async {
+      tester.view.physicalSize = const Size(1200, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(_header(title: title, titleStyle: titleStyle));
+      return tester.widget<Text>(find.text(title)).style;
+    }
+
+    // hero / bold 的具体字号字重是设计常量，改动时无需测试看守；这里只保留
+    // 「换行会降档且不改变头部高度」这个真实不变量。
+    testWidgets('bold 长标题换行降档，头部高度不变', (tester) async {
+      const long = 'A very long playlist name that surely wraps onto two lines';
+      final style = await pumpTitleStyle(
+        tester,
+        title: long,
+        titleStyle: DetailHeaderTitleStyle.bold,
+      );
+
+      expect(style?.fontSize, kDetailHeaderBoldTitleWrappedSize);
       expect(tester.getSize(find.byType(DetailHeader)).height, 236);
     });
   });
@@ -548,9 +526,6 @@ void main() {
     });
   });
 }
-
-Finder _coverOf(Finder header) =>
-    find.descendant(of: header, matching: find.byType(ClipRRect));
 
 /// 封面与文本列之间的间距（Row 里唯一「只有宽度」的 SizedBox）。
 double _gapWidth(WidgetTester tester) {

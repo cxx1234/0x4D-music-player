@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:txvziwm/core/navigation/back_navigation.dart';
+import 'package:txvziwm/core/navigation/route_observer.dart';
 
 /// 「返回」的输入判定：鼠标侧键 / 浏览器后退键 / ⌘[。
 ///
@@ -137,6 +138,45 @@ void main() {
 
     expect(backs, 1);
     expect(find.text('detail'), findsNothing);
+  });
+
+  testWidgets('CanGoBackObserver 随 push / pop / 弹层上报可否返回', (tester) async {
+    final navKey = GlobalKey<NavigatorState>();
+    final values = <bool>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        navigatorKey: navKey,
+        navigatorObservers: [CanGoBackObserver(values.add)],
+        home: const Scaffold(body: Text('root')),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(values.last, isFalse);
+
+    navKey.currentState!.push(
+      MaterialPageRoute<void>(
+        builder: (_) => const Scaffold(body: Text('detail')),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(values.last, isTrue);
+
+    // 弹层也算一层：菜单「返回」此时应该可点（点了就是关掉它）。
+    final builtContext = tester.element(find.text('detail'));
+    showDialog<void>(
+      context: builtContext,
+      builder: (_) => const AlertDialog(title: Text('dialog')),
+    );
+    await tester.pumpAndSettle();
+    expect(values.last, isTrue);
+
+    navKey.currentState!.pop();
+    await tester.pumpAndSettle();
+    expect(values.last, isTrue);
+
+    navKey.currentState!.pop();
+    await tester.pumpAndSettle();
+    expect(values.last, isFalse);
   });
 
   testWidgets('已经在主界面时返回无动作（不崩、不切页）', (tester) async {

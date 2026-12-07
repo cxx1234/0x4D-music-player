@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -293,4 +295,20 @@ void main() {
       );
     });
   });
+
+  test('en / zh 的 ARB 文案 key 完全一致（漏翻会在这里失败）', () {
+    final en = _messageKeys('lib/l10n/app_en.arb');
+    final zh = _messageKeys('lib/l10n/app_zh.arb');
+    expect(zh.difference(en), isEmpty, reason: 'zh 有 en 没有的 key（拼错或多余）');
+    expect(en.difference(zh), isEmpty, reason: 'en 有 zh 没翻译的 key（新增文案漏翻）');
+  });
+}
+
+/// 提取 ARB 里的文案 key（跳过 `@key` 元数据块）。
+Set<String> _messageKeys(String path) {
+  final source = File(path).readAsStringSync();
+  return RegExp(
+    r'^  "([^"@][^"]*)":',
+    multiLine: true,
+  ).allMatches(source).map((match) => match.group(1)!).toSet();
 }

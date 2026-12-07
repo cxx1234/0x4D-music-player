@@ -16,6 +16,7 @@
 
 /* 播放菜单 */
 "menu.playback" = "播放";
+"menu.nowPlaying" = "正在播放";
 "menu.previous" = "上一首";
 "menu.play" = "播放";
 "menu.pause" = "暂停";
@@ -43,6 +44,27 @@
 "menu.paste" = "粘贴";
 "menu.delete" = "删除";
 "menu.selectAll" = "全选";
+"menu.find" = "查找…";
+
+/* 前往菜单 */
+"menu.go" = "前往";
+"menu.back" = "返回";
+
+/* 显示菜单 */
+"menu.view" = "显示";
+"menu.listDensity" = "列表密度";
+"menu.densityComfortable" = "舒适";
+"menu.densityCompact" = "紧凑";
+"menu.gridSize" = "网格大小";
+"menu.gridSmall" = "小";
+"menu.gridMedium" = "中";
+"menu.gridLarge" = "大";
+"menu.gridExtraLarge" = "超大";
+"menu.navLibrary" = "音乐库";
+"menu.navAlbums" = "专辑";
+"menu.navArtists" = "歌手";
+"menu.navPlaylists" = "播放列表";
+"menu.navSettings" = "设置";
 
 /* 窗口菜单 */
 "menu.window" = "窗口";

@@ -9,10 +9,14 @@ import '../../core/database/database.dart';
 import '../../core/services/service_locator.dart';
 import '../../core/utils/duration_format.dart';
 import '../../core/utils/logger.dart';
+import '../../widgets/loading_state.dart';
 import '../../widgets/cached_album_art.dart';
 import '../../l10n/l10n.dart';
+import '../../core/constants/list_density.dart';
 import '../../widgets/detail_header.dart';
 import '../../widgets/detail_top_bar.dart';
+import '../../widgets/list_density_builder.dart';
+import '../../widgets/row_drag_handle.dart';
 import '../../widgets/song_tile.dart';
 import '../song_info/song_info_dialog.dart';
 import 'add_songs_sheet.dart';
@@ -29,7 +33,8 @@ class PlaylistDetailPage extends StatefulWidget {
   State<PlaylistDetailPage> createState() => _PlaylistDetailPageState();
 }
 
-class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
+class _PlaylistDetailPageState extends State<PlaylistDetailPage>
+    with SingleTickerProviderStateMixin {
   List<Song> _songs = [];
   bool _loading = true;
   bool _reorderMode = false;
@@ -42,6 +47,17 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
 
   /// 折叠进度：0 = 展开（顶栏不显示标题），1 = 折叠。
   final _titleOpacity = ValueNotifier<double>(0);
+
+  /// 排序模式切换的过渡：0 = 封面，1 = 拖拽把手。行首块随它交叉淡入淡出。
+  ///
+  /// 用页面持有的控制器而不是 `AnimatedSwitcher`/`AnimatedOpacity`：切模式会
+  /// 换掉整个 ListView（`ReorderableListView` ↔ `ListView`），行是全新 element，
+  /// 隐式动画拿到的是目标值、不会播。显式控制器在页面这一层，行的 element 新旧
+  /// 都不影响它按当前值渲染。
+  late final AnimationController _reorderAnim = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 180),
+  );
 
   @override
   void initState() {
@@ -74,6 +90,7 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
     _songsSub?.cancel();
     _scroll.dispose();
     _titleOpacity.dispose();
+    _reorderAnim.dispose();
     super.dispose();
   }
 
@@ -103,7 +120,10 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
     ]);
     if (!mounted) return;
     // 名称排序后退出手动排序模式，列表按新顺序呈现（新顺序由实时查询驱动）。
-    if (_reorderMode) setState(() => _reorderMode = false);
+    if (_reorderMode) {
+      setState(() => _reorderMode = false);
+      _reorderAnim.value = 0;
+    }
   }
 
   Future<void> _addSongs() async {
@@ -215,6 +235,11 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
 
   void _toggleReorderMode() {
     setState(() => _reorderMode = !_reorderMode);
+    if (_reorderMode) {
+      _reorderAnim.forward();
+    } else {
+      _reorderAnim.reverse();
+    }
   }
 
   @override
@@ -288,14 +313,13 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
                   revision: _songs.length,
                 ),
                 title: _name,
+                titleStyle: DetailHeaderTitleStyle.bold,
                 info: detailInfoLabel(context.l10n, _songs),
                 onPlayAll: _playAll,
                 playAllEnabled: _songs.isNotEmpty,
               ),
               if (_loading)
-                const Expanded(
-                  child: Center(child: CircularProgressIndicator()),
-                )
+                const Expanded(child: LoadingState())
               else if (_songs.isEmpty)
                 _buildEmptyState(theme)
               else
@@ -338,20 +362,27 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
 
   /// 歌曲列表：默认普通列表（显示序号，不可拖拽）；开启排序后为可拖拽列表。
   Widget _buildSongListView(ThemeData theme) {
+    // 局部订阅密度，避免本页保持打开时改设置不生效。
+    return ListDensityBuilder(
+      builder: (context, density) => _buildSongListBody(theme, density),
+    );
+  }
+
+  Widget _buildSongListBody(ThemeData theme, ListDensity density) {
     final list = _reorderMode
         ? ReorderableListView.builder(
             scrollController: _scroll,
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+            padding: kDetailSongListPadding,
             buildDefaultDragHandles: false,
             onReorderItem: _onReorder,
             itemCount: _songs.length,
-            itemBuilder: (context, index) => _songRow(theme, index),
+            itemBuilder: (context, index) => _songRow(theme, index, density),
           )
         : ListView.builder(
             controller: _scroll,
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+            padding: kDetailSongListPadding,
             itemCount: _songs.length,
-            itemBuilder: (context, index) => _songRow(theme, index),
+            itemBuilder: (context, index) => _songRow(theme, index, density),
           );
     return Material(
       type: MaterialType.transparency,
@@ -360,76 +391,80 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
     );
   }
 
-  Widget _songRow(ThemeData theme, int index) {
+  Widget _songRow(ThemeData theme, int index, ListDensity density) {
     final song = _songs[index];
     final isCurrent = song.id == ServiceLocator.player.currentSong?.id;
-    return _buildSongRow(theme, song, index, isCurrent);
+    return _buildSongRow(theme, song, index, isCurrent, density);
   }
 
-  Widget _buildSongRow(ThemeData theme, Song song, int index, bool isCurrent) {
-    return SongTile(
+  Widget _buildSongRow(
+    ThemeData theme,
+    Song song,
+    int index,
+    bool isCurrent,
+    ListDensity density,
+  ) {
+    final row = SongTile(
       key: ValueKey(song.id),
       song: song,
+      density: density,
       isCurrentSong: isCurrent,
       isPlaying: isCurrent && ServiceLocator.player.isPlaying,
-      // 排序模式下关掉右键：行左槽已经是拖拽把手，再弹菜单只会打架。
+      // 排序模式下关掉右键与 ⋮：整行都是拖拽命中区，菜单点击会被拖拽吞掉。
       contextMenuEnabled: !_reorderMode,
-      onTap: () =>
-          ServiceLocator.player.playFromList(_songs, startIndex: index),
+      // 排序模式下点击不会播放：指针一按下就被拖拽识别器接管。这里仍给一个非空
+      // 回调，是因为 InkWell 的 enabled 只看 onTap 之类的回调是否为空 —— 传 null
+      // 会连 hover 高亮和光标一起消失。
+      onTap: _reorderMode
+          ? () {}
+          : () => ServiceLocator.player.playFromList(_songs, startIndex: index),
       leading: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          // 固定宽度槽位：序号与拖拽把手同宽、居中，切换排序模式宽度不跳动。
-          // 排序模式下整个槽位都是拖拽命中区。
-          if (_reorderMode)
-            ReorderableDragStartListener(
-              index: index,
-              child: SizedBox(
-                width: 36,
-                height: 32,
-                child: Center(
-                  child: Icon(
-                    Icons.drag_handle,
-                    size: 20,
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ),
-            )
-          else
-            SizedBox(
-              width: 36,
-              height: 32,
-              child: Center(
-                child: Text(
-                  '${index + 1}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: isCurrent
-                        ? theme.colorScheme.primary
-                        : theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ),
-            ),
-          // 序号/拖拽把手与封面间距（翻倍，避免贴住封面）
-          const SizedBox(width: 8),
+          // 排序模式下封面位换成把手：同一个盒子、同一个位置，进出模式时行内容
+          // 不跳动，也不需要额外的序号槽。这里只是视觉提示，命中区是整行
+          //（见方法末尾的包装）。封面与把手叠放，按 [_reorderAnim] 交叉淡入。
           SizedBox(
-            width: 40,
-            height: 40,
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(6),
-              child: CachedAlbumArt(
-                albumArtFilePath: song.albumArtFilePath,
-                hasEmbeddedArt: song.hasEmbeddedArt == 1,
-                size: 40,
-                borderRadius: 6,
-              ),
+            width: density.coverSize,
+            height: density.coverSize,
+            child: AnimatedBuilder(
+              animation: _reorderAnim,
+              builder: (context, _) {
+                final t = Curves.easeOut.transform(_reorderAnim.value);
+                return Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    Opacity(
+                      opacity: 1 - t,
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(
+                          density.coverRadius,
+                        ),
+                        child: CachedAlbumArt(
+                          albumArtFilePath: song.albumArtFilePath,
+                          hasEmbeddedArt: song.hasEmbeddedArt == 1,
+                          size: density.coverSize,
+                          borderRadius: density.coverRadius,
+                        ),
+                      ),
+                    ),
+                    if (t > 0)
+                      Opacity(
+                        opacity: t,
+                        child: RowDragHandle(
+                          width: density.coverSize,
+                          height: density.coverSize,
+                        ),
+                      ),
+                  ],
+                );
+              },
             ),
           ),
         ],
       ),
+      // 三点在排序模式下置灰但保留：按钮消失会让行内容突然变宽，很突兀。
+      menuEnabled: !_reorderMode,
       menuBuilder: (song) => [
         PopupMenuItem(value: 'play', child: Text(context.l10n.playerPlay)),
         PopupMenuItem(
@@ -447,6 +482,14 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
           await showSongInfoDialog(context, song.id);
         }
       },
+    );
+    // 排序模式：**整行**都是拖拽命中区（以前只有封面那一小块）。
+    // `ReorderableListView` 要求条目本身带 key，所以 key 落在这层包装上。
+    if (!_reorderMode) return row;
+    return ReorderableDragStartListener(
+      key: ValueKey('reorder-${song.id}'),
+      index: index,
+      child: row,
     );
   }
 }

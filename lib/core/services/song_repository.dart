@@ -138,6 +138,12 @@ class SongRepository {
 
   Future<int> toggleFavorite(int id) => _db.toggleFavorite(id);
 
+  /// 记一次播放：`Songs.playCount + 1`。
+  ///
+  /// 计数时机由 PlayerService 掌握（播够阈值才算一次），此处只负责落库。
+  /// 「常听」排序（`SongSortOrder.playCount`）读的就是这一列。
+  Future<int> recordPlay(int songId) => _db.incrementPlayCount(songId);
+
   Future<Map<int, int>> getPlaylistSongCounts() => _db.getPlaylistSongCounts();
 
   /// 各播放列表可用歌曲数的实时查询。

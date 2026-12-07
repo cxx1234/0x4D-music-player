@@ -264,7 +264,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsAccentTitle => '主题色';
 
   @override
-  String get settingsAccentSubtitle => '选择界面强调色或跟随系统';
+  String get settingsAccentSubtitle => '选择界面强调色';
 
   @override
   String get settingsThemeTitle => '主题模式';
@@ -283,6 +283,36 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get settingsNowPlayingFillSubtitle => '播放时底栏背景从左向右显示进度';
+
+  @override
+  String get settingsListDensityTitle => '列表密度';
+
+  @override
+  String get settingsListDensitySubtitle => '歌曲与歌手列表的行高';
+
+  @override
+  String get settingsGridSizeTitle => '网格大小';
+
+  @override
+  String get settingsGridSizeSubtitle => '专辑与播放列表页的封面网格';
+
+  @override
+  String get gridSizeSmall => '小';
+
+  @override
+  String get gridSizeMedium => '中';
+
+  @override
+  String get gridSizeLarge => '大';
+
+  @override
+  String get gridSizeExtraLarge => '超大';
+
+  @override
+  String get listDensityComfortable => '舒适';
+
+  @override
+  String get listDensityCompact => '紧凑';
 
   @override
   String get settingsLogsTitle => '日志';
@@ -722,6 +752,9 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String get libraryScanInProgress => '正在扫描中，请稍候';
+
+  @override
   String get commonSave => '保存';
 
   @override
@@ -1066,7 +1099,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get playerQueueTab => '播放列表';
 
   @override
-  String get playerPickSongToStart => '选择一首歌曲开始播放';
+  String get playerPickSongToStart => '按播放键从音乐库开始播放';
+
+  @override
+  String get playerPlayRandomLibrary => '从音乐库随机播放';
 
   @override
   String get lyricsTitle => '歌词';

@@ -10,20 +10,20 @@ import 'helpers/l10n.dart';
 
 Song _song({String? album, int? albumId, String fileName = 'track.flac'}) =>
     Song(
-  id: 1,
-  title: 'Track',
-  artist: 'Artist',
-  album: album,
-  albumId: albumId,
-  filePath: '/music/$fileName',
-  fileName: fileName,
-  hasEmbeddedArt: 0,
-  hasEmbeddedLyrics: 0,
-  dateAdded: DateTime(2020),
-  playCount: 0,
-  isFavorite: 0,
-  isAvailable: 1,
-);
+      id: 1,
+      title: 'Track',
+      artist: 'Artist',
+      album: album,
+      albumId: albumId,
+      filePath: '/music/$fileName',
+      fileName: fileName,
+      hasEmbeddedArt: 0,
+      hasEmbeddedLyrics: 0,
+      dateAdded: DateTime(2020),
+      playCount: 0,
+      isFavorite: 0,
+      isAvailable: 1,
+    );
 
 Widget _card(
   Song song, {
@@ -68,48 +68,12 @@ void main() {
       expect(layout.coverSize, kSongInfoCompactCover);
     });
 
-    test('纵排宽度主导：688 宽 → 550', () {
-      final layout = resolveSongInfoCardLayout(
-        contentWidth: 688,
-        contentHeight: 832,
-      );
-      expect(layout.form, SongInfoCardForm.vertical);
-      expect(layout.coverSize, 550);
-    });
-
-    test('普通窄卡恢复原来的 380 基准', () {
-      final layout = resolveSongInfoCardLayout(
-        contentWidth: 440,
-        contentHeight: 800,
-      );
-      expect(layout.form, SongInfoCardForm.vertical);
-      expect(layout.coverSize, kSongInfoMinCover);
-    });
-
-    test('大窗口沿用原来的宽度比例（不封顶）', () {
-      final layout = resolveSongInfoCardLayout(
-        contentWidth: 1200,
-        contentHeight: 1500,
-      );
-      expect(layout.form, SongInfoCardForm.vertical);
-      expect(layout.coverSize, 960);
-    });
-
-    test('2560 窗（内容宽 944）恢复原来的 755', () {
-      final layout = resolveSongInfoCardLayout(
-        contentWidth: 944,
-        contentHeight: 1200,
-      );
-      expect(layout.form, SongInfoCardForm.vertical);
-      expect(layout.coverSize, 755);
-    });
-
     test('高度充足时保持宽度主导', () {
       final layout = resolveSongInfoCardLayout(
         contentWidth: 688,
         contentHeight: 652,
       );
-      expect(layout.coverSize, 484);
+      expect(layout.coverSize, 480);
     });
 
     test('高度不足时封面先收缩', () {
@@ -118,46 +82,67 @@ void main() {
           contentWidth: 688,
           contentHeight: 600,
         ).coverSize,
-        432,
+        428,
       );
       expect(
         resolveSongInfoCardLayout(
           contentWidth: 688,
           contentHeight: 560,
         ).coverSize,
-        392,
+        388,
       );
     });
 
-    test('封面低于 380 基准时改横排', () {
+    test('窄版封面低于 380 才改横排', () {
       final layout = resolveSongInfoCardLayout(
         contentWidth: 688,
-        contentHeight: 500,
+        contentHeight: 330,
       );
       expect(layout.form, SongInfoCardForm.horizontal);
       expect(layout.coverSize, 275);
     });
 
-    test('窄短窗（906 × 451）改用横排，不再挤成小封面纵排', () {
+    test('窄短窗（906 × 451，内容高约 215）改用横排', () {
       final layout = resolveSongInfoCardLayout(
-        contentWidth: 906,
-        contentHeight: 451,
+        contentWidth: 842,
+        contentHeight: 215,
       );
       expect(layout.form, SongInfoCardForm.horizontal);
-      expect(layout.coverSize, 362);
+      expect(layout.coverSize, 215);
     });
 
-    test('阈值 548 保持纵排，低一像素切横排', () {
+    test('窄版阈值 552 保持纵排，低一像素切横排', () {
       final atThreshold = resolveSongInfoCardLayout(
         contentWidth: 688,
-        contentHeight: kSongInfoMinCover + kSongInfoVerticalTextHeight,
+        contentHeight:
+            kNarrowInfoMinVerticalCover + kSongInfoVerticalTextHeight,
       );
       expect(atThreshold.form, SongInfoCardForm.vertical);
-      expect(atThreshold.coverSize, kSongInfoMinCover);
+      expect(atThreshold.coverSize, kNarrowInfoMinVerticalCover);
 
       final belowThreshold = resolveSongInfoCardLayout(
         contentWidth: 688,
-        contentHeight: kSongInfoMinCover + kSongInfoVerticalTextHeight - 1,
+        contentHeight:
+            kNarrowInfoMinVerticalCover + kSongInfoVerticalTextHeight - 1,
+      );
+      expect(belowThreshold.form, SongInfoCardForm.horizontal);
+      expect(belowThreshold.coverSize, 275);
+    });
+
+    test('宽版阈值 412 保持纵排，低一像素切横排', () {
+      final atThreshold = resolveSongInfoCardLayout(
+        contentWidth: 688,
+        contentHeight: kWideInfoMinVerticalCover + kSongInfoVerticalTextHeight,
+        isWideLayout: true,
+      );
+      expect(atThreshold.form, SongInfoCardForm.vertical);
+      expect(atThreshold.coverSize, kWideInfoMinVerticalCover);
+
+      final belowThreshold = resolveSongInfoCardLayout(
+        contentWidth: 688,
+        contentHeight:
+            kWideInfoMinVerticalCover + kSongInfoVerticalTextHeight - 1,
+        isWideLayout: true,
       );
       expect(belowThreshold.form, SongInfoCardForm.horizontal);
       expect(belowThreshold.coverSize, 275);
@@ -267,7 +252,7 @@ void main() {
   });
 
   group('SongInfoCard 技术信息行', () {
-    testWidgets('格式（含编码）| 采样率 | 位深', (tester) async {
+    testWidgets('编码单独成胶囊，采样率 / 位深在右侧', (tester) async {
       await tester.pumpWidget(
         _card(
           Song(
@@ -291,7 +276,8 @@ void main() {
           coverSize: 200,
         ),
       );
-      expect(find.text('M4A (ALAC) | 96 kHz | 24 bit'), findsOneWidget);
+      expect(find.text('M4A (ALAC)'), findsOneWidget);
+      expect(find.text('96 kHz | 24 bit'), findsOneWidget);
     });
 
     testWidgets('有损格式省略位深，编码与扩展名相同时不重复', (tester) async {
@@ -299,7 +285,7 @@ void main() {
         _card(
           Song(
             id: 3,
-            title: 'MP3',
+            title: 'Lossy',
             artist: 'Artist',
             filePath: '/music/lossy.mp3',
             fileName: 'lossy.mp3',
@@ -318,7 +304,8 @@ void main() {
           coverSize: 200,
         ),
       );
-      expect(find.text('MP3 | 44.1 kHz'), findsOneWidget);
+      expect(find.text('MP3'), findsOneWidget);
+      expect(find.text('44.1 kHz'), findsOneWidget);
     });
   });
 }

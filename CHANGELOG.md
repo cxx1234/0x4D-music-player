@@ -7,6 +7,339 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Comfortable rows are 64pt with a 48pt cover — Material's two-line *dense* tier
+  (`8 + 48 + 8`) instead of the 72pt spec size. That size is built for a 56pt image
+  on touch and reads oversized on a desktop list, where the row was more than twice
+  the height of a macOS Music track row. `verticalPadding` had to drop to 8 as well:
+  `ListTile` treats it as another lower bound on the height, and 16 pushed the row
+  to 70 no matter what `rowHeight` said.
+- Row typography is Material 3 tokens again, shared by song, artist and settings
+  rows: the title is `titleMedium` (16 / w500 / +0.15 / 1.5), the subtitle
+  `bodySmall` (12 / w400 / +0.4 / 1.33) and the track number / duration
+  `labelSmall` (11 / w500 / +0.5 / 1.45). This deliberately departs from the roles
+  `ListTile` applies by default — `bodyLarge` (16 / w400) over `bodyMedium`
+  (14 / w400) — because those two body sizes are 2pt apart at the same weight and
+  read as one size on a 1x desktop display. 16 : 12 is a visible two-step ramp, and
+  the extra weight on the title separates it further. The smaller meta text also
+  keeps three-digit numbers inside the 24pt number slot, where 14pt overflowed it.
+- Settings rows now read those same styles instead of their own `bodySmall` forced
+  to 11pt, so the settings page and the song lists finally agree (and nothing in
+  the app is 11pt body text any more — the only 11pt token is `labelSmall`).
+- The explicit gap between title and subtitle is gone: the line heights carry it,
+  and the settings rows never had one.
+- Cover corner radius dropped two steps: `coverSize × 14%` → `9%` (5 at 56), which
+  reads sharper on the larger artwork.
+
+## [0.5.11] - 2026-12-06
+
+### Added
+- Loading states are consistent again. A shared `LoadingState` (24px, 2px stroke,
+  fades in after 120ms so quick queries no longer flash) replaces the bare
+  spinners on detail pages, favorites, the log page and the add-songs sheet, and
+  the library, album, artist and playlist pages keep their toolbar while loading
+  and show a skeleton in the content area instead. The skeletons reuse the real
+  row height, density and grid size, so nothing jumps when the data arrives.
+- The cover grid size is now reachable without opening Settings: an icon in the
+  album and playlist toolbars opens the four tiers with the current one checked,
+  and macOS gained a View menu holding both "List Density" and "Grid Size"
+  submenus (checked on the active value). All three places read and write the
+  same setting.
+- Settings › Appearance gained a "Grid size" choice (Small / Medium / Large /
+  Extra large) for the album and playlist cover grids. Medium is the previous
+  fixed 260pt cell, so nothing changes on upgrade; Small fits about one more
+  column on a 1440 window, Large and Extra large trade columns for bigger
+  artwork. Each tier also raises the cover decode size (up to 460pt), which the
+  grids used to clamp at 256pt, so large cells no longer look soft.
+
+### Changed
+- The album and playlist cover grids start 16 below the toolbar divider, matching the
+  left and right insets. Grid cards have no internal padding, so the previous 8 read
+  as a visibly smaller gap than the sides.
+- Song rows got a symmetric `contentPadding` of 16 — Flutter's M3 default is
+  `start 16 / end 24`, which disagrees with the M3 token (16/16,
+  flutter/flutter#141919). Their list container adds 16 on the left and 14 on the
+  right, so row content starts at 32 (one step further in than the title and the
+  grid cards) while the 14 matches the scrollbar hit width, keeping the thumb off
+  the row highlight. The library folder cards share that same container inset, so
+  their outline and the row highlight band sit on one edge.
+- Song rows read denser. The comfortable row keeps its 72pt height while the cover
+  grows to 56 and the text block shrinks to ~34 (title 15 / w500 / no tracking /
+  1.25 line height, subtitle 12.5 / no tracking / 1.2), which is exactly Material's
+  list spec rhythm — `8 + 56 + 8 = 72` — and takes the cover-to-text ratio from 1.1
+  to 1.65, so the artwork leads the row. M3's `bodyLarge` is 16 / w400 / +0.5
+  tracking / 1.5 — reading typography whose two-line block was taller than the
+  cover inside a 72pt row. The artist list uses Material's avatar size instead of
+  the cover size — a 40pt circle with the initial scaled proportionally (32pt in
+  the compact tier, where 40 would leave only 4pt of breathing room) — because the
+  list item spec gives images 56 and avatars 40. Rows also pin
+  `visualDensity: VisualDensity.standard`:
+  macOS themes default to compact, which clamped the leading block to 48
+  (squashing a 56pt cover into 56×48) and shrank the title gap from 16 to 12.
+- Fixed a crash when the play queue was switched to sorting mode: the reorderable
+  list requires the item's own key, and it was sitting on the `SongTile` inside a
+  wrapping `Opacity`. Queue rows are now a `QueueRow` widget that carries the key,
+  which also makes the row's four leading states (checkbox, drag handle, playing
+  icon, index) testable in one place; the handle itself is shared with the playlist
+  detail page through `RowDragHandle`.
+- The artist detail page's album cards follow the grid cards now: 200pt wide
+  covers flush against the card edge instead of 2pt inside (the two 8pt radii used
+  to be offset and the corners looked doubled), radius 12, an 8pt gap between
+  cards, a 14pt medium title instead of 12pt semibold, and the year as a plain
+  12pt subtitle in the same weight, with no `(2024)` brackets. The caption is
+  inset 8 on both sides and 8 at the bottom — the bottom inset is what keeps the
+  year clear of the 12pt corner radius, which used to clip it — and the year now
+  follows the title instead of being pinned to the card bottom, so a two-line title
+  pushes it down. The card uses `CardSurface`'s default look — `surfaceContainerLow`
+  fill, the faint bottom shadow and the 1px `outlineVariant` hairline — the same
+  treatment grid cards, the bottom bar and the folder strips use; a hairline alone
+  left it blending into the page. The rail height is derived from the card
+  constants rather than a hand-tuned 240, plus 3pt of shadow room — a horizontal
+  list stretches its items to the full viewport height, so without it the card's
+  bottom hairline shadow was clipped at the rail's edge.
+- The artist detail page puts its album cards and song rows on the same 40pt line
+  the other detail pages use for their track content (the song list gained a 24pt
+  container inset, the card rail moved from 28 to 40), so artwork lines up across
+  pages. Section titles stay at 16 and the hero name at 26 — that page keeps its
+  own three-tier rhythm.
+- Detail pages line their song list up with the header again: the list now starts
+  at 40 (a 24pt container inset plus the row's own 16), which is where the header
+  block and the collapsed bar's stats line sit. Before, rows were 8pt to the left
+  of both, and the offset showed up right when the header collapsed.
+- Cards no longer blend into the page, and the fix is brightness-specific. In dark
+  themes they use `surfaceContainerHigh` (Material's dark containers step *up*, so
+  the card floats: #353535 against a #141414 page). In light themes they use
+  `surfaceContainerLowest`, because Material's light containers step *down* and
+  `surfaceContainerHigh` reads as a grey-violet slab on a near-white page. Either
+  way the bottom bar, player bar and Now Playing bar stay on
+  `surfaceContainerLow`, so cards sit above the chrome instead of sharing its
+  colour, and the card hairline drops from 60% to 40% opacity — it sharpens the
+  edge instead of drawing it.
+- Row highlights — both the current-track tint and the hover wash — are rounded
+  blocks now (radius 8, Material's `shape.corner.small`) instead of full-width
+  bars, matching the rounded blocks used elsewhere. It is a deliberate departure
+  from the list item container token, which is square.
+- The gap between a row's cover and its title is back to 16: the extra 8 that was
+  added for a small cover no longer fits the larger artwork, so
+  `ListDensity.leadingEndPadding` is gone and `horizontalTitleGap` alone decides
+  the spacing. The row keeps its own 16pt start padding (M3's leading-space is
+  measured inside the highlight band), so covers still sit at 32.
+- The playlist detail page no longer numbers its rows; its cover column now starts
+  where every other song list starts instead of one slot further right. Only album
+  detail (where the track order carries the `DISC N` grouping) and the play queue
+  (where a row's position is its meaning) still show numbers. In reorder mode the
+  whole row drags (it used to be the small cover slot only), the cover cross-fades
+  into a drag handle of the same size over 180ms, and the ⋮ button greys out
+  instead of disappearing — clicks no longer play there, but hover and the row
+  geometry stay put.
+- Page chrome and content share one inset, 16: titles, toolbar actions, scan
+  banners, Settings cards, grids and skeletons all start at the same line. 24 was
+  tried in between (16 read as glued to the 90pt icon rail) and dropped again once
+  the rows were given their own padding — against a 32 row content edge the grid
+  looked over-indented. The detail header (40) and the artist hero name (26) keep
+  their own insets on purpose; a one-sided 8px gutter next to the rail was tried
+  and dropped too, the asymmetry read as too wide.
+- Cards carry a 1px `outlineVariant` border at 60% opacity. In the dark theme the
+  card fill sits only one step above the page colour and the hairline drop shadow
+  is invisible, so the border is what keeps the grid, the favorites card and the
+  library folder rows from melting into the background. It is painted as a
+  foreground decoration, so an opaque cover no longer hides its inner half or
+  leaves dark notches at the rounded corners.
+- Album and playlist grid covers are square again. Grid cells are now sized as
+  "cell width + caption height" (`CoverCard.kCaptionHeight`), so the square
+  artwork is no longer scaled to a slightly taller box and cropped left and
+  right; the previous fixed 0.76 aspect ratio cut 2-5% of the cover's width,
+  more so in wider columns. Larger system text sizes let the caption grow and
+  shrink the cover instead of overflowing the cell.
+
+## [0.5.9] - 2026-12-05
+
+### Added
+- The Go menu now leads with Back (⌘[), greyed out when the current route stack
+  cannot pop, matching Finder's Go ▸ Back. Dialog and popup routes count as a
+  level, so Back closes them too.
+- ⌘1…⌘5 (Ctrl+1…5 elsewhere) switch between the library, albums, artists,
+  playlists and settings tabs, and macOS gains a Go menu with the same five
+  entries, checked on the active tab. ⌘0 (Ctrl+0) opens the Now Playing page
+  through the same reveal animation as clicking the mini player; it sits in the
+  same Go menu, above a separator, since it is the "zero-th page" next to the
+  five tabs. Switching from a detail page or a dialog
+  returns to the main window first, and switching from the Now Playing page
+  plays its retract animation instead of snapping away.
+- ⌘F (Edit ▸ Find…) now focuses the search field of the current tab. Pressing it
+  again focuses the field and selects the existing query, and pressing it while
+  the field is collapsing reopens it instead of closing the search. Detail pages,
+  the Now Playing page, settings, dialogs and popup menus ignore it silently, and
+  non-macOS platforms use Ctrl+F. The search is per tab: library, albums, artists
+  and playlists each react only when they are the active tab.
+
+## [0.5.8] - 2026-12-05
+
+### Added
+- Settings › Appearance gained a "List density" choice. "Compact" uses 48px rows
+  with a 32px cover and folds the title and artist onto one line
+  (`Title · Artist`), fitting about 50% more songs on screen; "Comfortable"
+  keeps the previous two-line 72px rows and stays the default. It applies to the
+  library, artist, favorites and playlist detail lists. The album detail track
+  list is always compact, since its disc/track table reads better one line per
+  track. Compact rows give the cover a wider gap before the title (24 instead of
+  16), and the mini equalizer on a playing cover scales with the artwork.
+  Numbered rows use the same gap between the track number and the cover as
+  between the cover and the title, with numbers right-aligned so the gap no
+  longer shifts with 1-, 2- or 3-digit numbering. The track-number column keeps
+  the same width in both densities, so the number stays put when switching
+  modes; the playlist detail cover follows the row density too. The now-playing queue is always compact (48px,
+  one line per track), since it is a dense, cover-less list; its scroll-extent
+  math reads the same density value.
+  Settings rows, the play queue and the cover grids keep their own spacing.
+
+### Changed
+- Artist rows follow the density: comfortable keeps the two-line layout (name,
+  then "N songs · M albums" underneath), while compact moves that summary to the
+  end of the single-line row, just before the chevron.
+
+## [0.5.7] - 2026-12-04
+
+### Added
+- Album and playlist grid cards expose their actions on the artwork on desktop.
+  Hovering a card, or tabbing into it, fades in a play button in the middle of
+  the cover and a "more" button in its bottom-right corner (160ms). Both scale
+  with the card (play button 40-64, "more" 16-26) so they no longer dominate a
+  narrow grid cell. Play starts the whole album/playlist through the same path
+  as the menu entry, and the "more" button opens the same card menu as
+  long-press and right-click. The play button uses a muted theme tint at rest,
+  then grows 8% and turns fully opaque under the pointer.
+- Album cards gained a long-press menu entry, so touch users keep a way into the
+  card menu.
+- Artist rows expose "play all" on the initial-letter avatar on desktop. Hovering
+  the avatar, or tabbing onto the row, fades the letter out and a play button in
+  (160ms, with tooltip), so a whole artist plays without opening the detail page.
+  The play button only takes its own hit area: clicking the avatar without the
+  reveal still opens the artist. Touch platforms build no play state, and artists
+  without songs keep the plain avatar; the row's context menu shares the same
+  playback path.
+
+### Changed
+- Album and artist detail rows no longer repeat what the page header already
+  says: album rows show only the artist, artist rows only the album. Both modes
+  fall back to the other field when it is missing, so no row loses its subtitle
+  line. `SongTile` gained `subtitleMode` (`artistAndAlbum` / `artistOnly` /
+  `albumOnly`, default unchanged for the library, favorites, playlist detail and
+  queue lists).
+- The "more" button moved out of the text block onto the cover, so grid card
+  titles now use the full card width. On touch platforms neither cover action is
+  built (matching Apple Music): long-press opens the menu and tapping the card
+  still opens the detail page.
+- Tooltips across the app now wait 400ms before appearing and stay for 3s
+  instead of showing instantly for 1.5s, so sweeping the pointer over a row of
+  buttons no longer machine-guns them. The timing lives in the tooltip theme;
+  only the distance is per-widget, and the cover play button sits 40px below its
+  larger circle.
+
+### Fixed
+- The card menu button's ink highlight is now clipped to a circle instead of a
+  square.
+
+## [0.5.6] - 2026-12-03
+
+### Added
+- Play counts are now recorded. A track counts as played once its position
+  reaches `min(half its duration, 30s)`, so browsing or skipping through songs no
+  longer inflates the numbers. The `playCount` column was previously never
+  written, which left the library's "most played" sort ordering an all-zero
+  field. Each pass counts once; repeat-one and "previous" restarting the current
+  song count as a new pass, while paused state, load windows and failed loads
+  never count.
+
+### Fixed
+- The Now Playing page can no longer end up with a permanently blank right half:
+  if the lyrics never leave the loading state, the panel is revealed anyway
+  after 500ms.
+- A force rescan triggered from Settings while another scan is running now says
+  "A scan is already running, please wait" instead of silently doing nothing.
+- Detail page top bars no longer raise an uncaught async exception when the
+  window channel is unavailable; the failure is logged and the bar keeps working.
+- Retrying startup after a failed launch now disposes the services created by
+  the failed attempt, so no orphan audio engine keeps playing in the background.
+
+### Changed
+- The lyrics/queue panel of the Now Playing page now mounts halfway through the
+  reveal animation instead of after it, so it rises together with the page
+  rather than popping in at the end.
+- Lyrics are cached per source (external `.lrc` by path, embedded lyrics by
+  audio path) with modification-time invalidation, including the parsed document
+  for each translation setting, so returning to a song or toggling the
+  translation row no longer re-reads the file or re-parses it.
+- The bottom bar reveal fallback height now matches the real band (64 instead of
+  140) and the real height is re-measured for a few frames, removing a visible
+  jump at the end of the band phase.
+- The lyrics settings preview pauses its ticker while scrolled out of view and
+  resumes without restarting the loop.
+
+## [0.5.5] - 2026-11-30
+
+### Added
+- Detail headers now take a title style. Albums keep the large, ultra-light
+  `displaySmall`/`w100` title; playlist detail and favorites use a new `bold`
+  style built on the theme's `headlineLarge` at `w700`, so list-style pages get
+  a slightly smaller, heavier page name. Both styles still shrink one step when
+  the title wraps to two lines (36→26 and 32→24).
+
+### Changed
+- Clearing the play queue no longer leaves the Now Playing page without
+  controls. The bottom band stays: previous/next are disabled, the progress
+  slider is disabled, volume and the sleep timer keep working, and the play
+  button starts playback with the whole library from a random position
+  (the shuffle toggle is left untouched, so the following tracks keep the
+  library order). The empty state offers the same action as a "Play random from
+  library" button and reports an empty library instead of doing nothing, and the
+  hint no longer tells the user to pick a song elsewhere.
+- Song lists on the album, playlist and favorites detail pages now start 16px
+  below the detail header instead of 4px, so the highlighted current-track row
+  no longer sits flush against the header's bottom border. The inset lives in
+  `kDetailSongListPadding` and applies to both the normal and the reorderable
+  playlist list.
+
+## [0.5.4] - 2026-11-30
+
+### Added
+- The Now Playing page paints a blurred copy of the current cover behind the
+  whole page, app bar included; the app bar turns transparent and the bottom
+  control band stays opaque. A top-to-bottom surface scrim (0.68 / 0.82 / 0.95)
+  keeps the bar and info block tinted while the lyrics and queue areas fall back
+  to near-neutral, so every text colour stays on the theme palette instead of
+  needing an adaptive hero-style tint. The backdrop decodes the cover at most
+  720px wide (the 48px blur hides the rest) and sits in a `RepaintBoundary`, so
+  it rasterises once per track rather than on every lyric frame.
+- The lyrics toolbar (title, translation, text size, settings) now fades in only
+  while the pointer is over the lyrics card, matching the hover-only scrollbar.
+  The hidden state ignores the pointer and keyboard focus, the text-size menu
+  pins it open, and touch platforms keep it always visible. It also paints no
+  background, so the page backdrop shows through untouched.
+
+### Changed
+- The info card cover carries the same three-hairline bottom shadow as cards and
+  the bottom band, and the file info row splits the codec into a softly filled
+  capsule on the left with sample rate / bit depth right-aligned (and dimmer
+  than the title).
+- The artist - album line gives the album all of the remaining width (the artist
+  is capped at half), so long album names reach the like button instead of
+  stopping halfway; the link hover tint is limited to the text itself.
+- The vertical info card can shrink its cover to 240 in the wide layout before
+  falling back to the horizontal card (380 in the narrow layout). A 500-wide
+  info column in a shorter window now stays vertical with a ~260px cover instead
+  of switching to a 168px cover beside the text. Switch thresholds are 412 / 552
+  content height.
+- The queue fades its rows to transparent at the scroll edges through a
+  `ShaderMask` instead of painting a surface-coloured gradient, which used to
+  leave a hard light band across the new backdrop. The fade state is now also
+  computed on mount and on `ScrollMetricsNotification`, not only on scroll.
+- The lyrics / queue capsules in the player app bar keep the card shadow when
+  selected and drop both the shadow and the outline when not, leaving the
+  unselected tab as a bare icon.
+- The karaoke fill for sung words is `primary @ 0.85` in the light theme (0.5 in
+  dark) so the sung part stays distinct from the unsung text over the backdrop.
+
 ## [0.5.3] - 2026-11-29
 
 ### Changed

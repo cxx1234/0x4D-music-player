@@ -541,12 +541,97 @@
   APE」，改动或被上游 merge 覆盖时先看 `lib/src/parser.dart` 顶部这段分支，
   别把标签检测放回容器检测前面。
 
+### C20. 2026-11-30 `ShaderMask` 的 shaderCallback 传 tear-off 时，状态变了却不重绘
+
+- **症状**：队列的上下边缘淡出（`ShaderMask` + `_topFaded/_bottomFaded`）打开后不出现，
+  鼠标移进列表、某一行因 hover 重绘时才“突然”出现；`setState` 后状态本身是对的。
+- **根因**：`RenderShaderMask` 的 setter 是
+  `if (_shaderCallback == value) return;` —— 相等就**不 `markNeedsPaint`**。
+  实例方法的 tear-off 在多次 build 之间 `==`，于是每次重建 `ShaderMask` 都被判成
+  “没变化”，一直复用旧 shader；只有 mask 的内容层因别的原因重新栅格化时才顺带用上新值。
+- **修法**：每次 build 传**新闭包**，并把依赖显式作为参数：
+  `shaderCallback: (rect) => _buildEdgeFadeShader(rect, _topFaded, _bottomFaded)`。
+- **护栏**：`queue_view.dart` 中 `_buildEdgeFadeShader` 调用处的注释。
+- **复发提示**：凡是 `ShaderMask` / 任何“回调只在状态里变、widget 本身没有其他变化”
+  的 setter，先看它是不是做了相等短路；命中就改用每次新建的闭包。
+
+### C21. 2026-12-04 保活页是 const 实例时，上层整树重建传不下来
+
+- **症状**：设置 › 外观 › 列表密度改「紧凑」后，切回音乐库行高变了，切回**歌手**
+  页还是旧的 72；两者读的是同一个设置。
+- **根因**：`ShellPage._pageFor` 对保活页返回的是 `const ArtistsPage()`。设置变化
+  触发 `MaterialApp` 整树重建后，`Element.updateChild` 看到 `child.widget ==
+  newWidget`（同一个 const 实例）直接 return，`_ArtistsPageState.build` 根本没跑
+  —— 而它正是在 build 里读 `settings.listDensity`。音乐库页带参数、不是 const
+  实例，所以重建正常，看起来像"只有歌手页坏了"。
+- **实证**：父级重建后，`const` 子组件的 build 计数不变，非 const 子组件 +1。
+- **修法**：不依赖"上游帮我重建"，改成局部订阅 —— `ListDensityBuilder`
+  （`lib/widgets/list_density_builder.dart`）把 `ValueListenableBuilder` 包在列表
+  外层，密度变化只重建该子树；`itemExtent` 与行组件的 `density` 都从它的 builder
+  参数取，天然同源。
+- **护栏**：`list_density_builder.dart` 与 `settings_service.listDensityNotifier`
+  的注释；`docs/UI-Rules.md` §6。
+- **复发提示**：任何"保活页读全局设置"的 UI，先确认该页 widget 是不是 const 实例。
+  是就局部订阅（推荐），而不是靠整树重建；`_pageFor` 里的 const 也**不要**为了
+  这个去删 —— 下一个人加回来就又坏一次。
+
+### C22. 2026-12-05 菜单项键等价「功能生效但不闪菜单栏」
+
+- **症状**：⌘F / ⌘1…⌘5 / ⌘0 / ⌘[ 全部生效，但菜单栏不会像 ⌘N / ⌘O 那样闪一下；
+  中文输入法激活时，**只有**走菜单的这些键仍然可用，Dart 侧的 `⌘[` 曾直接失效。
+- **根因**：Flutter macOS 引擎在 `NSApplication.sendEvent` 之前就把带 Command 的
+  按键喂给了自己的键盘分发（⌘. 更极端，直接被当 Escape）。菜单系统仍然能匹配并
+  触发 action，但「高亮闪一下」这一步属于菜单匹配路径的副作用，被跳过。
+  反过来，输入法组合输入时引擎这条路会吞掉按键，**菜单匹配发生在输入法之前**，
+  所以走菜单的键不受影响。
+- **取舍**：本轮选「功能优先」—— 全部放进菜单，接受不闪；Dart late handler 只作
+  非 macOS / 通道缺失的兜底（不会双触发：菜单消费后引擎收不到）。
+- **真要闪**：照 `AppDelegate.installKeyShortcutMonitor` 里 ⌘. 的做法，用
+  `NSEvent.addLocalMonitorForEvents(matching: .keyDown)` 按 keyCode 截住
+  （`[`=33、`F`=3、`0`=29、`1…5`=18…23），先 `NSApp.mainMenu?.performKeyEquivalent`
+  让菜单走标准匹配，失败再回退 `sendMenuAction`。
+- **护栏**：`docs/UI-Rules.md` §10.2–§10.4；`search_shortcut.dart` /
+  `tab_shortcut.dart` / `back_navigation.dart` 的头注释。
+
+### C23. 2026-12-06 `ListTile` 的 `visualDensity` 会压扁行首块、并偷偷缩掉标题间距
+
+- **症状**：舒适档封面设成 56（M3 的 `8 + 56 + 8 = 72`）后，实机里封面是 **56×48**
+  —— 宽对、高被压扁，圆角看着也方了；同一行的「封面 → 标题」实测只有 **12**，而
+  测试里量出来是 16。
+- **根因**：macOS 的 `ThemeData.visualDensity` 默认是 `VisualDensity.compact`
+  （`(-2,-2)`），`ListTile` 把它用在了两处：
+  - `maxIconHeightConstraint = (isDense ? 48 : 56) + visualDensity.baseSizeAdjustment.dy`
+    → **56 − 8 = 48**，行首块被钳到 48，`Image(width: 56, height: 56, fit: cover)`
+    在 48 高的盒子里就成了 56×48（裁上下）；
+  - `_effectiveHorizontalTitleGap = horizontalTitleGap + visualDensity.horizontal * 2`
+    → **16 − 4 = 12**。
+  单测里 `ThemeData` 不带平台密度（standard），所以量出来一直是 16/56，掩盖了这个问题。
+- **修法**：`SongTile` / `ListItemTile` 的 `ListTile` 显式传
+  `visualDensity: VisualDensity.standard` —— 两处都回到设计值（56 高、16 间距）。
+- **护栏**：回归用 `ThemeData(platform: TargetPlatform.macOS)` 或
+  `visualDensity: VisualDensity.compact` 构建，别只信默认测试主题；
+  `docs/UI-Rules.md` §6「行高 = 8 + leading + 8」。
+
+### C24. 2026-12-06 播放队列一进排序模式就崩：`ReorderableListView` 要的是**条目本身**的 key
+
+- **症状**：右栏队列点「排序」，立刻抛
+  `Every item of ReorderableListView must have a key.`，整个面板红屏。
+- **根因**：`itemBuilder` 返回的是包了一层的 `Opacity`（置灰淡出用），key 塞在里面的
+  `SongTile` 上。`SliverReorderableList` 内部读的是 **`item.key!`**（它要拿这个 key 包
+  `_ReorderableItem` → `_ReorderableItemGlobalKey`），子孙的 key 一律不算数。
+- **修法**：把 key 给到条目这一层。现在队列行抽成了 `QueueRow`（`lib/features/player/
+  queue_row.dart`），`itemBuilder` 直接把 `key` 交给 `QueueRow` 即可；播放列表详情是
+  把整行包进 `ReorderableDragStartListener(key: ...)`，同理。
+- **护栏**：`test/queue_row_test.dart`「排序模式：可拖动且不会因条目缺 key 崩」——
+  用真实的 `ReorderableListView` 装两行 `QueueRow` 并拖一次。
+
 ## D. 领域事故索引（细节留在原文档）
 
 | 症状 | 出处 |
 | --- | --- |
 | macOS 绿钮点击变全屏（应为最大化）；副作用：窗口再也无法全屏 | `UI-Rules.md` §2.1 |
 | 无 ID3 的歌曲行内容整体偏上 8px | `UI-Rules.md` §6 |
+| 改完列表密度，歌手页不刷新（音乐库正常） | 本册 C21 |
 | 当前播放高亮只在音乐库出现、播放/暂停图标不刷新 | `UI-Rules.md` §6.1 |
 | 卡片 elevation 阴影在 Impeller 上有 ~20ms raster 尖峰 | `UI-Rules.md` §4.3 |
 | HUD 与 SnackBar 抢位置 / 连按 ⌘↑ 攒一串提示 | `UI-Rules.md` §7 |
@@ -564,6 +649,9 @@
 | Windows C++/WinRT 缺 `winrt` 头时改走 cppwinrt / audio_service | `TODO.md` §3 |
 | 冷启动窗口偶尔变成 640×520（最小尺寸），但代码写的是 800×600 | 本册 B10 |
 | 关窗后退出再启动，窗口尺寸被重置成 800×600（foobar2000 / Apple Music 不会） | 本册 B10 |
+| 菜单快捷键功能的生效但不闪；输入法下 Dart 侧快捷键失效 | 本册 C22 |
+| 封面设到 56 后实机被压成 56×48、行内间距比设计值小 4 | 本册 C23 |
+| 队列一进排序模式就报 `Every item must have a key` | 本册 C24 |
 
 **本册与代码注释的分工**：本册给的是排查路径与实证结论；改动点旁边那 1~2 行关键注释
 仍要写（改代码的人看的是代码，不是文档）。

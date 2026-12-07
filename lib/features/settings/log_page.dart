@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 import '../../core/constants/motion.dart';
 import '../../l10n/l10n.dart';
 import '../../core/utils/logger.dart';
+import '../../widgets/loading_state.dart';
 import '../../widgets/detail_top_bar.dart';
 import 'log_detail_page.dart';
 
@@ -218,7 +219,7 @@ class _LogPageState extends State<LogPage> {
 
   Widget _buildBody(ThemeData theme) {
     if (_loading) {
-      return const Center(child: CircularProgressIndicator());
+      return const LoadingState();
     }
     if (_entries.isEmpty) {
       return Center(

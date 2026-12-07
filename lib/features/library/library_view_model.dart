@@ -170,22 +170,25 @@ class LibraryViewModel extends PageViewModel {
   // ─── Scanning ──────────────────────────────────────────
 
   /// Starts a full scan of all configured music folders.
-  Future<void> startScan() async {
+  /// 全量扫描。返回 `false` 表示未启动（未配置文件夹 / 已在扫描）。
+  Future<bool> startScan() async {
     final folders = ServiceLocator.settings.musicFolders;
     if (folders.isEmpty) {
       // 诊断「点刷新完全没反应」：未配置音乐文件夹时静默返回。
       AppLogger.warning('Scan', 'startScan skipped: no music folders');
-      return;
+      return false;
     }
-    await _runScan(folders);
+    return _runScan(folders);
   }
 
   /// 强制刷新：忽略 mtime/大小变化检测，把全部已存在歌曲重新解析一遍。
   /// 用于文件没变但元数据/封面缓存可能已过期的情况（如封面路径变更后）。
-  Future<void> forceScan() async {
+  ///
+  /// 返回 `false` 表示未启动（未配置文件夹 / 已在扫描）。
+  Future<bool> forceScan() async {
     final folders = ServiceLocator.settings.musicFolders;
-    if (folders.isEmpty) return;
-    await _runScan(folders, force: true);
+    if (folders.isEmpty) return false;
+    return _runScan(folders, force: true);
   }
 
   /// 仅 debug：模拟一次慢速扫描，驱动进度/结果 UI 便于调试界面。
@@ -227,9 +230,7 @@ class LibraryViewModel extends PageViewModel {
   */
 
   /// Re-scans a specific folder.
-  Future<void> rescanFolder(String folderPath) async {
-    await _runScan([folderPath]);
-  }
+  Future<bool> rescanFolder(String folderPath) => _runScan([folderPath]);
 
   /// Removes a folder: stop watching → delete songs from DB → remove from settings.
   Future<void> removeFolder(String folderPath) async {
@@ -243,11 +244,12 @@ class LibraryViewModel extends PageViewModel {
 
   // ─── Internal ──────────────────────────────────────────
 
-  Future<void> _runScan(List<String> folders, {bool force = false}) async {
+  /// 执行一次扫描；返回 `false` 表示被单飞守卫拦下（已在扫描）。
+  Future<bool> _runScan(List<String> folders, {bool force = false}) async {
     // 单飞：扫描进行中时忽略新的扫描请求（UI 已隐藏刷新按钮，这是 VM 层兜底）。
     if (_scanInProgress) {
       AppLogger.warning('Scan', 'Scan already in progress; request ignored');
-      return;
+      return false;
     }
     _scanInProgress = true;
     // 扫描期间暂停文件夹监听：事件缓冲，扫完 resumeAfterScan 批量处理，并跳过
@@ -292,6 +294,7 @@ class LibraryViewModel extends PageViewModel {
     }
 
     safeNotify();
+    return true;
   }
 
   /// 清除扫描结果横幅（扫描完成后 N 秒自动收起时调用）。

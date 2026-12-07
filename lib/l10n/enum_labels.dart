@@ -1,3 +1,5 @@
+import '../core/constants/grid_size.dart';
+import '../core/constants/list_density.dart';
 import '../core/database/song_sort_order.dart';
 import '../core/models/accent_color.dart';
 import '../core/models/lyric_distance_blur_level.dart';
@@ -78,5 +80,21 @@ extension LyricDistanceBlurLevelL10n on LyricDistanceBlurLevel {
     LyricDistanceBlurLevel.off => l10n.lyricBlurOff,
     LyricDistanceBlurLevel.light => l10n.lyricBlurLight,
     LyricDistanceBlurLevel.standard => l10n.lyricBlurStandard,
+  };
+}
+
+extension ListDensityL10n on ListDensity {
+  String label(AppLocalizations l10n) => switch (this) {
+    ListDensity.comfortable => l10n.listDensityComfortable,
+    ListDensity.compact => l10n.listDensityCompact,
+  };
+}
+
+extension GridSizeL10n on GridSize {
+  String label(AppLocalizations l10n) => switch (this) {
+    GridSize.small => l10n.gridSizeSmall,
+    GridSize.medium => l10n.gridSizeMedium,
+    GridSize.large => l10n.gridSizeLarge,
+    GridSize.extraLarge => l10n.gridSizeExtraLarge,
   };
 }

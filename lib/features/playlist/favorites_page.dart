@@ -7,7 +7,9 @@ import '../../core/services/service_locator.dart';
 import '../../core/utils/duration_format.dart';
 import '../../core/utils/logger.dart';
 import '../../l10n/l10n.dart';
+import '../../widgets/loading_state.dart';
 import '../../widgets/detail_header.dart';
+import '../../widgets/list_density_builder.dart';
 import '../../widgets/detail_top_bar.dart';
 import '../../widgets/song_tile.dart';
 import '../song_info/song_info_dialog.dart';
@@ -87,7 +89,7 @@ class _FavoritesPageState extends State<FavoritesPage> {
         listenable: player.uiListenable,
         builder: (context, _) {
           if (_loading) {
-            return const Center(child: CircularProgressIndicator());
+            return const LoadingState();
           }
           return Column(
             children: [
@@ -104,6 +106,7 @@ class _FavoritesPageState extends State<FavoritesPage> {
                   ),
                 ),
                 title: context.l10n.playlistFavorites,
+                titleStyle: DetailHeaderTitleStyle.bold,
                 info: detailInfoLabel(context.l10n, _songs),
                 onPlayAll: _playAll,
                 playAllEnabled: _songs.isNotEmpty,
@@ -112,52 +115,56 @@ class _FavoritesPageState extends State<FavoritesPage> {
                 _buildEmptyState(theme)
               else
                 Expanded(
-                  child: Material(
-                    type: MaterialType.transparency,
-                    clipBehavior: Clip.hardEdge,
-                    child: ListView.builder(
-                      controller: _scroll,
-                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-                      itemCount: _songs.length,
-                      itemBuilder: (context, index) {
-                        final song = _songs[index];
-                        final isCurrent = song.id == player.currentSong?.id;
-                        return SongTile(
-                          song: song,
-                          isCurrentSong: isCurrent,
-                          isPlaying: isCurrent && player.isPlaying,
-                          onTap: () => ServiceLocator.player.playFromList(
-                            _songs,
-                            startIndex: index,
-                          ),
-                          menuBuilder: (song) => [
-                            PopupMenuItem(
-                              value: 'play',
-                              child: Text(context.l10n.playerPlay),
+                  // 局部订阅密度，避免本页保持打开时改设置不生效。
+                  child: ListDensityBuilder(
+                    builder: (context, density) => Material(
+                      type: MaterialType.transparency,
+                      clipBehavior: Clip.hardEdge,
+                      child: ListView.builder(
+                        controller: _scroll,
+                        padding: kDetailSongListPadding,
+                        itemCount: _songs.length,
+                        itemBuilder: (context, index) {
+                          final song = _songs[index];
+                          final isCurrent = song.id == player.currentSong?.id;
+                          return SongTile(
+                            song: song,
+                            density: density,
+                            isCurrentSong: isCurrent,
+                            isPlaying: isCurrent && player.isPlaying,
+                            onTap: () => ServiceLocator.player.playFromList(
+                              _songs,
+                              startIndex: index,
                             ),
-                            PopupMenuItem(
-                              value: 'unfavorite',
-                              child: Text(context.l10n.playerUnlike),
-                            ),
-                            PopupMenuItem(
-                              value: 'info',
-                              child: Text(context.l10n.songInfoTitle),
-                            ),
-                          ],
-                          onMenuSelected: (song, value) async {
-                            if (value == 'play') {
-                              ServiceLocator.player.playFromList(
-                                _songs,
-                                startIndex: index,
-                              );
-                            } else if (value == 'unfavorite') {
-                              _unfavorite(song);
-                            } else if (value == 'info') {
-                              await showSongInfoDialog(context, song.id);
-                            }
-                          },
-                        );
-                      },
+                            menuBuilder: (song) => [
+                              PopupMenuItem(
+                                value: 'play',
+                                child: Text(context.l10n.playerPlay),
+                              ),
+                              PopupMenuItem(
+                                value: 'unfavorite',
+                                child: Text(context.l10n.playerUnlike),
+                              ),
+                              PopupMenuItem(
+                                value: 'info',
+                                child: Text(context.l10n.songInfoTitle),
+                              ),
+                            ],
+                            onMenuSelected: (song, value) async {
+                              if (value == 'play') {
+                                ServiceLocator.player.playFromList(
+                                  _songs,
+                                  startIndex: index,
+                                );
+                              } else if (value == 'unfavorite') {
+                                _unfavorite(song);
+                              } else if (value == 'info') {
+                                await showSongInfoDialog(context, song.id);
+                              }
+                            },
+                          );
+                        },
+                      ),
                     ),
                   ),
                 ),

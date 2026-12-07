@@ -9,19 +9,66 @@
 ## 1. 布局配置（lib/core/constants/layout.dart）
 
 - 结构：`PlatformLayoutConfig` 类（字段 `sidebarTopInset` / `sidebarWidth` /
-  `pageToolbarHeight` / `pageToolbarTopInset` / `pageToolbarContentHeight`），通过全局 getter
+  `pageToolbarTopInset` / `pageToolbarContentHeight`），通过全局 getter
   `layoutConfig` 按 `defaultTargetPlatform` 选择（macOS → `_macOS`，其余 → `_default`）。
+  ⚠️ **没有** `pageToolbarHeight` 字段：总高 = `pageToolbarTopInset` + `pageToolbarContentHeight`
+  （2026-12-05 删掉那个未被读取、且与两者之和对不上的旧字段，避免两处真值）。
 
 | 字段 | macOS | 其他(Windows/Linux…) | 含义 |
 |---|---|---|---|
 | `sidebarTopInset` | 52 | 0 | 左侧边栏顶部预留（红绿灯区域；macOS 专属） |
-| `sidebarWidth` | 92 | 80 | 左侧边栏（NavigationRail）宽度（macOS 让红绿灯组水平居中） |
-| `pageToolbarHeight` | 112 | 112 | 页面标题工具栏总高 |
-| `pageToolbarTopInset` | 32 | 32 | 工具栏顶部填充（替代被移除的全局顶栏高度） |
-| `pageToolbarContentHeight` | 80 | 80 | 工具栏内容块高度（内容垂直居中） |
-| `detailTopBarHeight` | 52 | 56 | 详情页顶栏总高（macOS 与 unified 工具栏红绿灯中心对齐） |
+| `sidebarWidth` | 90 | 90 | 左侧边栏（NavigationRail）宽度（macOS 靠它让红绿灯组落在侧栏中线附近） |
+| `pageToolbarTopInset` | 40 | 32 | 工具栏顶部填充（替代被移除的全局顶栏高度）；macOS 比其他平台多 8，标题行离红绿灯更远 |
+| `pageToolbarContentHeight` | 80 | 80 | 工具栏内容块高度（内容垂直居中）；总高：macOS **120** = 40 + 80，其他平台 **112** = 32 + 80 |
+| `detailTopBarHeight` | 52 | 52 | 详情页顶栏总高（macOS 与 unified 工具栏红绿灯中心对齐；Windows 待调试时可调） |
 | `detailTopBarLeftInset` | 95 | 0 | 详情页左侧预留（macOS 让过红绿灯；Windows 不生效） |
 | `playerTopBarTopReserve` | 40 | 0 | 播放页顶部红绿灯预留区（顶栏总高 = 56 控件区 + 本值） |
+
+- **左缘基准（2026-12-06 第四次调整，当前值）**：页面级、内容级、行列表容器同为 **16**；
+  行组件**自己还带 16 的行首内边距**，于是行内容落在 **32**。
+
+  | 层级 | 值 | 用在哪 |
+  | --- | --- | --- |
+  | 页面级 `kPageInset` | **16** | `PageToolbar`、页面横幅（扫描进度/结果）、设置卡外边距、播放列表空态 |
+  | 内容级 `kContentInset` | **16** | 网格卡片、`GridSkeleton`、收藏卡 |
+  | 详情页歌曲列表 `kDetailSongListPadding` | **左 24 / 其余 16** | 24 + 行首 16 = **40**，与 `DetailHeader.kHorizontalPadding` 同一条竖线 |
+  | 行列表容器 左 `kListInset` | **16** | 音乐库 / 歌手的 `ListView`（+ 行内 16 = 行内容 32） |
+  | 行列表容器 右 `kListEndInset` | **14** | 同上；= `IndexScrollbar._hitWidth`，滑块整条落在高亮带外 |
+  | 文件夹横条 | **16 / 14** | 音乐库文件夹 `ListView` 与歌曲列表共用同一对容器内边距 |
+  | 详情块内缩 | **40** | `DetailHeader`（刻意特例：大块内缩，与内容不同级） |
+  | hero 专用 | **26** | `ArtistHero` 名字左边（由封面羽化带宽度推导） |
+
+  **行首的 16 由行自己给**：M3 的 `list-item.leading-space` 指的是「高亮带边缘 →
+  leading」，量的是**带内**，所以它属于行组件的 `contentPadding`（`start: 16`），不是
+  容器。容器那 16 是「高亮带离内容区边缘多远」，两笔是不同层的钱。合起来行内容左缘
+  32，高亮带与容器同缘（左 16、右 宽 − 14）。
+
+  ⚠️ 想让封面落到 16（和页面标题、网格卡片同一条竖线）**不能**删行首的 16：那样封面
+  会贴住高亮带边缘，选中行看着挤。正确做法是把**容器**左内边距降到 0，让高亮带通栏
+  （0 → 宽 − 14），行首 16 保留 —— 内容仍在 16，带内也还有呼吸。
+
+  右侧单独用 14（`kListEndInset`，与 `IndexScrollbar._hitWidth` 同值）：滑块整条落在
+  选中行的高亮带之外且不多占宽度。行内容右缘 = 14 + 16（行尾 padding）= 30，比左缘
+  （32）少 2 —— 不是严格对称，这 2px 是付给滚动条的。⚠️ 14 与
+  `IndexScrollbar._hitWidth` 是同一个数字，改一处要改两处。
+
+  音乐库的文件夹横条**与行共享同一条外缘**（16 / 14）：它是列表列里的一块，
+  卡内 ListTile 与歌曲行同一套（行首 / 行尾都 16）。
+
+  **歌手详情自己一套分层**（2026-12-06）：区块标题 16（贴页面边线）/ hero 名字 26
+  （压在模糊底片上的展示标题）/ 专辑卡与歌曲行内容 **40**（封面列）。卡片与曲目对齐
+  到 40 是为了和专辑、播放列表详情的曲目内容同一条竖线；标题和 hero 不跟着走，是
+  这一页刻意的三层。
+
+  **详情页单独一档**（2026-12-06）：`kDetailSongListPadding` 左 24 → 曲目内容 40，和
+  `DetailHeader.kHorizontalPadding`（40）齐平。对齐的不止头部封面：滚动折叠后统计信息
+  （`_buildFlyingMeta`）的落点就是 `kHorizontalPadding`，所以它、头部封面、行封面三者
+  在同一条竖线上。**别**改 `kContentInset` 来凑（那个值同时管网格和设置卡）。
+
+  演变：最初「页面 24 / 内容 16」→ 2026-12-05 统一到 16（标题与内容同缘）→ 实机看下来
+  16 贴着 90 宽的图标轨太紧 → 调到 **24** → 2026-12-06 用户手工回调到 **16**（列表容器
+  同时由 8 提到 16）。试过「左 32 / 右 24」的单侧留白，实机偏宽（左右失衡）已回退。
+  **40 与 26 不是错误**，不要在统一时拉齐。
 
 - 旧的**全局顶栏（TopBar）已于 2026-08-04 移除**，改为「页面避让」方案：
   - 左侧 NavigationRail 顶部预留 `layoutConfig.sidebarTopInset`（macOS=52）给红绿灯；
@@ -74,7 +121,7 @@
 
 ## 3. 左侧边栏（NavigationRail）对齐参考
 
-- NavigationRail 宽度：macOS = `layoutConfig.sidebarWidth`（92），顶部外包 `Padding(top: layoutConfig.sidebarTopInset)`。
+- NavigationRail 宽度：`layoutConfig.sidebarWidth`（90），顶部外包 `Padding(top: layoutConfig.sidebarTopInset)`。
 - 红绿灯由 unified 工具栏原生定位（中心 ≈26）；侧栏预留 `sidebarTopInset = 52` 使红绿灯在其中垂直居中。
 - **入口 tooltip（2026-10-26）**：侧栏是 `NavigationRailLabelType.selected`，只有选中项
   显示文字，其余入口只有图标 —— 给**未选中**项在 `icon` 槽位包
@@ -88,7 +135,7 @@
 ## 4. 页面工具栏（PageToolbar）
 
 - 组件：`lib/widgets/page_toolbar.dart`，参数 `{title, subtitle?, actions?}`。
-- 结构：总高 `layoutConfig.pageToolbarHeight`（112）= 顶部填充 `layoutConfig.pageToolbarTopInset`（32）
+- 结构：总高 = 顶部填充 `layoutConfig.pageToolbarTopInset`（macOS 40 / 其他 32）
   + 内容块 `layoutConfig.pageToolbarContentHeight`（80，内容垂直居中）。
 - 已覆盖：音乐库 / 专辑 / 歌手 / 播放列表 / 设置。
 - **新页面接入规范**：顶部标题区一律用 `PageToolbar`，不要自行写 padding/Row，
@@ -96,7 +143,8 @@
 
 ### 4.3 页面内嵌搜索（PageToolbar actions）
 
-- **入口**：各功能页（音乐库/专辑/歌手/播放列表）标题栏 `PageToolbar.actions` 最前放搜索图标按钮（`Icons.search`，tooltip「搜索」）。设置页不做搜索。
+- **入口**：各功能页（音乐库/专辑/歌手/播放列表）标题栏 `PageToolbar.actions` 放搜索图标按钮（`Icons.search`，tooltip「搜索」）。设置页不做搜索。
+- **actions 顺序**（2026-12-05 调整）：专辑页 = `网格 → 搜索`；播放列表页 = `新增 → 网格 → 搜索 → 更多`；音乐库 / 歌手仍是搜索在最前。网格尺寸入口固定排在搜索之前（用户指定）。
 - **进入**：点击后其余 actions 清空，仅保留 `ToolbarSearchField`（`lib/widgets/toolbar_search_field.dart`）——内部放大镜 + 有输入时清空按钮 + 外部关闭按钮；搜索框宽度弹性：最小 `minWidth`（默认 240），最大 = 窗口宽 × `maxWidthFactor`（默认 0.4，最大化窗口时变宽）。
 - **过滤**：内存过滤，统一用 `lib/core/utils/search_util.dart` 的 `normalizeQuery`/`containsIgnoreCase`（纯函数，可单测）；查询为空显示全部内容。
 - **匹配数**：搜索中 `PageToolbar.subtitle` 显示「匹配 N 首/张/位/个」。
@@ -108,7 +156,7 @@
 ### 4.1 详情页顶部栏（DetailTopBar）
 
 - 组件：`lib/widgets/detail_top_bar.dart`，实现 `PreferredSizeWidget`，走 Scaffold `appBar:` 槽位（body 无需改动）。
-- 结构：总高 `layoutConfig.detailTopBarHeight`（macOS=52 与红绿灯中心对齐，其余=56）；左侧 `layoutConfig.detailTopBarLeftInset`（macOS=95 让过红绿灯，其余=0）；返回键与右侧功能按钮用 `IconButtonTheme` 统一（icon 22 / 命中区 36）；标题 `titleMedium` 左对齐，距左侧按钮约一个按钮宽度（32）。
+- 结构：总高 `layoutConfig.detailTopBarHeight`（目前两平台都是 52，macOS 与红绿灯中心对齐；Windows 待调试时可调）；左侧 `layoutConfig.detailTopBarLeftInset`（macOS=95 让过红绿灯，其余=0）；返回键与右侧功能按钮用 `IconButtonTheme` 统一（icon 22 / 命中区 36）；标题 `titleMedium` 左对齐，距左侧按钮约一个按钮宽度（32）。
 - 已覆盖：专辑/歌手/播放列表详情、我的收藏。
 - **规范**：二级详情页一律用 `DetailTopBar`；「播放全部」等大操作不放此栏（由页面内容区放置）。
 
@@ -129,21 +177,107 @@
   - **顶栏**：一开始**透明**叠在 hero 上（`DetailTopBar.overlayForegroundColor` + `titleOpacity` 驱动），图标用 hero 的前景色；出标题时背景从透明淡到 `surface`、图标渐变回 `onSurface`。
   - **顶栏标题阈值**：名字**开始被顶栏裁掉**时出现 —— `阈值 = hero 总高 − 实测名字高 − 24`；滚回 `阈值 − 8` 再撤掉，判定用 `shouldShowTopBarTitle()`（`threshold` / `hysteresis`），220ms 吸附淡入，动画期间不响应滚动。阈值来自 `GlobalKey` 实测，名字换成两行或系统字号变大时自动跟着变。
   - 内容不足一屏时名字永远滚不出去 → 顶栏标题永不出现，也不存在折叠页那种来回切换。
-  - 专辑横向轨道两端各有一层 **32px 淡出**（`surface` → 透明、200ms `easeOut`、`IgnorePointer`），**只在那一侧真的还能滑时出现**（到端/不溢出就消失）；与队列上下边缘的淡出同一套。
+  - 专辑横向轨道两端各有一层 **32px 淡出**（`surface` → 透明、200ms `easeOut`、`IgnorePointer`），**只在那一侧真的还能滑时出现**（到端/不溢出就消失）。
   - **「歌曲」标题吸顶**（2026-11-29）：滚到贴住顶栏后由 `Stack` 里的副本接住，歌曲行从它后面滑过 —— 副本 = 同一份 `_SectionHeader` + 同一套内边距（`_kSongsHeaderPadding` 16/8/16/8），切换瞬间与原行位置重合，看不出跳动；副本用 `surface` 铺底并在底部加一条 `outlineVariant` hairline（未吸附时不画线），按钮仍在副本里可点。粘住判定 = 原行相对滚动区顶边的位移 ≤ **顶栏高度**（body 延伸到顶栏后面，视口顶边就是窗口顶边），`GlobalKey` 实测、布局后补一帧再判。吸附瞬间副本从顶栏下方**滑入 8px / 150ms `easeOutCubic`**（`TweenAnimationBuilder`，被外层 `Material` 裁掉上半截），快速滚动时看不出硬切换；取消吸附不做反向动画（原行位置本来就是连续的）。为了吸附时能贴住顶栏，标题上内边距从 20 收到 8，差额（12）补在专辑轨道下方的间距里（16 → 28），展开态总间距仍是 36。
 - 副标题与信息行（2026-11-29）：副标题显示 `歌手 · 年份`（年份取 `albums.year`，为空则只显示歌手）；信息行显示 `N 首歌曲 · 总时长`。总时长由 `detailInfoLabel()` 统一汇总：求和 `songs.durationMs`、跳过空值、全空时只显示数量、不足 1 分钟按 1 分钟计；单位文案走 ARB（`durationMinutes` / `durationHours` / `durationHoursMinutes`）。专辑详情 / 播放列表详情 / 我的收藏三处一致。回归测试 `test/duration_format_test.dart`。
 - **详情块模糊底片**（2026-11-29）：`DetailHeader` / `CollapsibleDetailHeader` 新增 `backdropArt` —— 非空时展开态铺一层封面模糊底片（`BlurredCoverBackdrop`：σ=48 + `surface` @ **0.70** scrim，与歌手页 hero 共用同一组件）。**已启用：专辑详情**；播放列表 / 收藏 / 歌手传 null 即保持原样。底片放在展开层里（尺寸恒定，折叠时只被外层 `ClipRect` 切掉），模糊只栅格化一次，透明度随折叠进度收回，折叠行仍是干净的 `surface`。scrim 压到 0.70 是为了小字号（`bodyMedium` 信息行）在深浅封面上都够对比度。
   - **专辑详情的顶栏也是透明的**（2026-11-29）：`extendBodyBehindAppBar: true` + `CollapsibleDetailHeader.topInset = 52`（展开高变成 **236 + 52**，折叠 **56 + 52**，折叠行仍然正好贴在顶栏下沿）。底片挂在 Material 的 `Stack` 里、高度固定为 `topInset + 展开高`（模糊只栅格化一次），折叠时由这个 `Stack` 裁掉下半、透明度随进度收回。顶栏背景用 `DetailTopBar.backgroundOpacity`（传折叠进度）从透明淡到 `surface`；这里不传 `overlayForegroundColor`，图标保持主题色 —— 底片已压过 scrim，不需要跟着封面换色。
   - ⚠️ **飞行块的位置必须相对「内容盒」量**（`_boxKey` 那个 `SizedBox`），不能相对整块 Material：开了 `topInset` 后两者差一个顶栏高度，用 Material 当基准会把文本整体画低一截，直接压到「播放全部」上（2026-11-29 踩过）。
-- 详情块尺寸（2026-11-29）：**随窗口高度分三档**，唯一出处是 `resolveDetailHeaderLayout()` —— 窗口 `< 820` 封面 **170** / 垂直内边距 **22**（头高 214）、`< 1080` 封面 **180** / **28**（236）、`>= 1080` 封面 **210** / **32**（274）。水平内边距恒 **40**，封面↔文本列 **36**，文本列相对封面**垂直居中**。最小封面 170 高于一行 36px 标题的右列（~164）；两行时靠标题降档（26px）仍留在封面高度内。标题 `displaySmall` + `w100`（36px 极轻，最多 2 行；**要换行时自动降到 26px** —— 一行放得下才用 36，判定是一次 `TextPainter` 试排，不是猜字数），副标题 / 信息 `bodyMedium`。展开高度取 `max(分档高度, 实测内容高度)`，异常字号下只变高不裁切。封面走 `coverBuilder(size, radius)`，边长只在组件内解析，调用方不再手写数字。**封面叠 0.5px 淡描边**（`outlineVariant` @ 60%，画在 `foregroundDecoration` 上层）：亮色封面压在亮背景上时仍能看出边界；三个详情页共用，所以播放列表 2×2 拼图与收藏页占位块也有这条边。回归测试 `test/detail_header_layout_test.dart`。
+- 详情块尺寸（2026-11-29）：**随窗口高度分三档**，唯一出处是 `resolveDetailHeaderLayout()` —— 窗口 `< 820` 封面 **170** / 垂直内边距 **22**（头高 214）、`< 1080` 封面 **180** / **28**（236）、`>= 1080` 封面 **210** / **32**（274）。水平内边距恒 **40**，封面↔文本列 **36**，文本列相对封面**垂直居中**。最小封面 170 高于一行 36px 标题的右列（~164）；两行时靠标题降档（26px）仍留在封面高度内。标题 `displaySmall` + `w100`（36px 极轻，最多 2 行；**要换行时自动降到 26px** —— 一行放得下才用 36，判定是一次 `TextPainter` 试排，不是猜字数），副标题 / 信息 `bodyMedium`。标题档位由 `DetailHeader.titleStyle` 决定：默认 `DetailHeaderTitleStyle.hero`（上面这套细体大标题，专辑详情用）；**播放列表详情 / 我的收藏传 `DetailHeaderTitleStyle.bold`** —— 字号取主题 `headlineLarge`（32px）+ `w700`，换行降到 24px，比专辑小一号、用粗体把页面名压住（2026-11-30）。展开高度取 `max(分档高度, 实测内容高度)`，异常字号下只变高不裁切。封面走 `coverBuilder(size, radius)`，边长只在组件内解析，调用方不再手写数字。**封面叠 0.5px 淡描边**（`outlineVariant` @ 60%，画在 `foregroundDecoration` 上层）：亮色封面压在亮背景上时仍能看出边界；三个详情页共用，所以播放列表 2×2 拼图与收藏页占位块也有这条边。回归测试 `test/detail_header_layout_test.dart`。
 
 ### 4.3 卡片表面（CardSurface）— 弃用 Card elevation 阴影
 
-- 组件：`lib/widgets/card_surface.dart` —— `Container`（`surfaceContainerLow` 底色 + 圆角 12 + `boxShadow`）+ `Material(transparency)` + `InkWell`（水波保留）。
+- 组件：`lib/widgets/card_surface.dart` —— `Container`（底色**按亮度分档** + 圆角 12 + `boxShadow`）+ `Material(transparency)` + `InkWell`（水波保留）。
+  - **深浅两档的底色不同**（2026-12-06）：
+    - **深色** → `surfaceContainerHigh`：M3 的深色容器是**往上抬**的（`#353535` vs 页面 `#141414`，Δ33），卡片自然浮起来，实机确认观感没问题。
+    - **浅色** → `surfaceContainerLowest`：M3 的浅色容器是**往下压**的（`surfaceContainerHigh` = n-90，还带种子色相），实机看就是一块灰紫的板子。改用最亮的一档，卡面干净不发灰，边界交给 1px 描边 + 3 条实线投影。
+  - 为什么不再用 `surfaceContainerLow`：`surface` 与它只隔两个色阶（Δ≈7/255），且底栏 / 播放条 / 文件夹条全是这个色 —— 卡片、chrome、页面三者同色，怎么调都分不出层。
+  - **底栏 / 播放条 / 播放页条仍是 `surfaceContainerLow`**：卡片要浮在 chrome 之上，两层不能再同色。
 - **阴影**：`bottomDropShadow()` 3 条 `blurRadius: 0` 实线（偏移 (0,1)/(0,2)/(0,3)、alpha .10/.07/.04、颜色 `scheme.shadow`）。`blurRadius: 0` = 纯色填充，**不触发 Impeller 的 SDF blur** —— 弱 GPU / Intel 上近零 raster 开销（perf 验证：关 elevation 阴影从 ~20ms 尖峰回到 60fps）。
 - **规范**：卡片一律用 `CardSurface`；**勿用 `Card(elevation:)`**（Material elevation 阴影在 Impeller macOS SDF 路径上开销高）。
+- **1px 描边**（2026-12-05，2026-12-06 降到 0.4）：`CardSurface` 恒定 1px 描边，颜色
+  `outlineVariant @ 0.4`（`kCardBorderAlpha`）。底色抬到 `surfaceContainerHigh` 之后，
+  描边只做「边缘锐化」，不再是唯一的分层手段。
+  - ⚠️ **必须画在 `foregroundDecoration`**，不能放进 `decoration`：`Border.all` 以边线为中心，
+    child（不透明封面）的裁剪路径却是外侧圆角 —— 放在 decoration 上会被盖掉内侧一半，
+    圆角处还会因为两条路径错开露出暗角（2026-12-05 实测截图）。
+  - 颜色与 `DetailHeader` 底边线、详情块 hairline 同源；透明度调 `kCardBorderAlpha` 一处。
+  - ⚠️ 不要再给 `CoverCard` 的封面单独加描边 —— 卡片这一圈已经画了，叠起来会出现双线。
 - 已覆盖：专辑/播放列表网格（`CoverCard`）、播放列表「我的收藏」卡、音乐库文件夹行；`DetailHeader` 用 `elevation: 0` + 底边线分隔。
 - 调参：改 `card_surface.dart` 一处即可（alpha / 偏移 / 底色）。
+- **网格顶部内边距与左右一致（16）**（2026-12-05）：网格卡片是封面贴边、没有行内留白，
+  顶部写 8 会显得比左右空得少一半；列表行有 `ListTile` 的行内居中（视觉 ≈18），
+  所以列表的 4 不需要改。
+- **网格间距 24、卡片内边距 12**（2026-12-05，用户反馈 16/8 太挤）：两个方向统一 24
+  （列/行沟槽一致，滚动时不会读成错位），卡片内边距 12 让「封面 → 标题」也松一点；
+  文字块高随之 56 → **64**（12 + 20 + 4 + 16 + 12）。
+- **网格格子的高度 = 格宽 + 文字块高**（2026-12-05）：`CoverCard` 是「弹性封面 + 固定高文字块」，
+  所以网格用 `childAspectRatio: 1` + `mainAxisExtentExtra: CoverCard.kCaptionHeight`（64），
+  封面区域严格 1:1。以前写 `childAspectRatio: 0.76` 时格子高 = 宽 ÷ 0.76，封面框比正方形高，
+  方图按高度缩放后左右被裁 2–5%（格越宽越明显）。
+  - 别退回固定比例：文字块高度是常数、封面高度是 `宽 ÷ 比例`，一个比例不可能在所有列宽下都刚好方形。
+  - 系统字号放大时文字块自己变高、封面（`Expanded`）缩小，不会溢出。
+  - 回归测试：`test/grid_layout_test.dart`「`mainAxisExtentExtra` 把固定文字块加在格子高度上」。
+- **网格尺寸档位**（2026-12-05，设置 › 外观 › 网格大小）：`lib/core/constants/grid_size.dart`
+  的 `GridSize` 是唯一出处，两个网格都从它取参数（不要再写死 260/8）：
+
+  | 档位 | `maxCrossAxisExtent` | `maxCrossAxisCount` | 1440 窗口 | 640 窗口（最小） |
+  | --- | --- | --- | --- | --- |
+  | `small` | 200 | 12 | 7 列 / ~174 | 3 列 / ~162 |
+  | `medium`（默认 = 旧值） | 260 | 8 | 6 列 / ~206 | 2 列 / ~250 |
+  | `large` | 340 | 6 | 4 列 / ~317 | 2 列 / ~250 |
+  | `extraLarge` | 460 | 5 | 3 列 / ~428 | 2 列 / ~250 |
+
+  - 歌手详情的专辑卡（2026-12-06 重做）：宽 **200**（`_kAlbumCardWidth`）、封面**贴卡边**、
+    圆角 **12**（与 `CardSurface` 一致，以前是卡内 2px padding + 圆角 8，两个半径错开）、
+    卡间距 **8**（= 网格的 `crossAxisSpacing`）；**复用 `CardSurface` 的默认外观**——
+    `surfaceContainerLow` 底（与网格卡 / 底栏 / 文件夹横条同色，页面背景是 `surface`，
+    卡片必须有底，只画描边会和背景糊在一起）+ 极轻的底部投影 + 1px
+    `outlineVariant @ 60%` 描边（浅色下≈#ddd，深色自动适配；描边画在 foreground，
+    否则被封面盖掉内侧一半）；文本区
+    `_kAlbumCaptionPadding` = 左右 8 / 底 8（**底部这 8 不能省**：圆角 12 会把贴着底边的
+    年份行切掉一角）；标题 `bodyMedium` 14/w500、年份 `bodySmall` 12/**w500**/
+    `onSurfaceVariant` 且**不写括号**，**紧跟标题**（不沉底：标题折两行时年份自然下移）。
+    轨道高度由 `_kAlbumCardWidth + _kAlbumCardGap + _kAlbumCaptionHeight +
+    _kAlbumShadowRoom` 推出，**不要**再写死魔数（以前 240 是手算的，字号一动就裁字）。
+    `_kAlbumShadowRoom` = 3px 是必需的：横向 `ListView` 会把条目**拉满视口高度**
+    （实测卡片底边正好等于视口底边），不留这 3px，卡片底部那 3 条 blur 0 的实线投影
+    会被裁掉一截（2026-12-06 截图确认）。
+  - 只作用于专辑页与播放列表页；歌手详情的专辑轨道固定 180（hero 版式），列表读
+    `ListDensity`，互不影响。
+  - ⚠️ 最小窗口下 `medium` 及以上都是 2 列（列数下限 2），差别要更宽的窗口才看得出来。
+  - **必须走 `GridSizeBuilder`** 订阅，不能让页面自己读设置：保活页是缓存实例
+    （`Pitfalls.md` C21），父级重建传不进来。
+  - 封面解码：网格把档位宽作为 `CachedAlbumArt.decodeSizeHint`（拼图 `PlaylistCover`
+    内部除以 2）；不传时仍回落 256，大档会发虚。
+- **三个入口，一份设置**（2026-12-05）：设置 › 外观、专辑/播放列表工具栏的
+  `GridSizeButton`（`lib/widgets/grid_size_button.dart`，`PopupMenuButton` + 勾选）、
+  macOS「显示 › 网格大小」子菜单。三处都读写 `gridSizeNotifier`，改哪边都即时生效；
+  **不要**在别处再存一份档位。
+  - 工具栏按钮只在有网格的两页出现（音乐库工具栏已满，且那里管的是列表密度）。
+  - 搜索模式下工具栏只保留搜索框，按钮随其他 actions 一起收起（与现有约定一致）。
+  - 「显示」菜单另含「列表密度」子菜单；`MenuService` 的状态推送里带
+    `listDensity` / `gridSize` 两个字段，供原生打勾。
+
+### 4.5 加载态（LoadingState / 骨架屏，2026-12-05）
+
+- **统一组件**：`lib/widgets/loading_state.dart`（`LoadingState`）—— 24×24、
+  `strokeWidth 2`、`onSurfaceVariant @ 0.6`，与歌词面板的细环同一套观感。
+  - **延迟 120ms 才淡入**（`LoadingState.delay`）：本地 DB 查询通常几十毫秒，直接显示
+    会让每次切页都闪一下。
+  - 用在：详情页 / 我的收藏 / 日志页 / 添加歌曲面板等「局部加载」。
+  - 例外：歌词面板保留自己的 22px 版本（尺寸由歌词区布局决定）。
+- **骨架屏**：`lib/widgets/skeletons.dart` —— 首次加载的四个浏览页（音乐库 / 专辑 /
+  歌手 / 播放列表）**保留标题栏**、内容区换成骨架：
+  - `SongListSkeleton`：行高与封面尺寸跟 `ListDensity` 走；歌手列表传 `circle: true`。
+  - `GridSkeleton`：与真实网格共用 `GridSize` 参数与 `CoverCard.kCaptionHeight`，
+    加载完成后不会跳版式。
+  - 脉冲只有一个 1.2s 的透明度呼吸（`SkeletonPulse`），**不做 shimmer 渐变**（离屏层太贵）；
+    非选中 tab 由 `TickerMode` 自动停表。
+  - ⚠️ 骨架里会用到 `ListDensityBuilder` / `GridSizeBuilder`：两者在
+    `ServiceLocator.isReady == false` 时回落默认档（音乐库首帧就可能走这条路）。
+- 回归测试：`test/loading_state_test.dart`（延迟 / 文案 / `fill: false`）、
+  `test/skeletons_test.dart`（骨架与真实网格同参数、列表不可滚动）。
 
 ### 4.4 可折叠详情块（CollapsibleDetailHeader）
 
@@ -167,27 +301,110 @@
 
 - 已用 `DetailTopBar` 完成避让（2026-08-04）：专辑/歌手/播放列表详情、我的收藏、播放列表（队列）全屏页。
 - 播放页：保留其 `AppBar`，结构改为「顶部红绿灯预留 `playerTopBarTopReserve`（macOS 45）+ 下方 56 控件区」，控件固定在下方；标题字号与 `DetailTopBar` 一致（2026-08-05）。
+  - **右侧「歌词 / 播放列表」胶囊**（2026-11-30）：底栏是透明 + 播放页铺了封面底片。**不描边**；选中态填充 `primaryContainer` 并叠 `bottomDropShadow(scheme)`（与卡片/封面同一套 3 条实线、`blurRadius: 0`），未选中不填充、不投影（只留图标 + hover 水波）。`DecoratedBox` 画底/影，内部 `Material(type: transparency) + InkWell` 保留水波。
 - 仍待处理：歌词全屏页（`LyricsPage`，M3 `AppBar`≈56 会与红绿灯重叠）；其窄窗歌词展示方案后续另行讨论。(页面已完全重做，没有这个问题了)
 - 详情页按钮回归（2026-08-05）：专辑/播放列表/我的收藏 详情的「播放全部」统一用 `PlayAllButton` 椭圆形文本按钮（▶ 播放全部），置于**详情块信息文本下方**；详情块底部**底边线**分隔列表（2026-08-25 起，弃用 Material 阴影，见 4.3）；播放列表详情的「添加歌曲/更多」放回 `DetailTopBar` actions；歌手详情用「歌曲」区块标题右侧的同一 `PlayAllButton`。收藏页 `_playAll` unused 告警已清零。
 
 ## 6. 列表行高与垂直居中（SongTile / ListItemTile）
 
 - 组件：`lib/widgets/song_tile.dart`（歌曲行）、`lib/widgets/list_item_tile.dart`（歌手等实体行）。
-- **固定行高 72**：各页列表用 `ListView(itemExtent: 72)`（音乐库/歌手/队列 `_kQueueTileExtent`），
-  `IndexScrollbar` 的 `itemExtent` 也按 72 换算滚动位置 —— 三者必须与
-  `SongTile.kRowHeight`（72）一致。
+- **固定行高 64**（舒适档；队列 / 专辑详情固定紧凑 48）：各页列表用
+  `ListView(itemExtent: density.rowHeight)`，`IndexScrollbar` 的 `itemExtent` 也读同一个值
+  —— 三者必须与 `SongTile.kRowHeight`（= `ListDensity.comfortable.rowHeight`，64）一致。
 - ⚠️ **必须在 `ListTile` 上显式写 `minTileHeight: SongTile.kRowHeight`**：
   两个组件都把「副标题」放进 `title` 的 `Column` 里，`ListTile.subtitle` 恒为 null，
   于是 ListTile 始终按**单行**模式（默认行高 56）计算 `titleY`/`leadingY` 并居中。
-  外层 `itemExtent: 72` 把行高紧约束成 72 后，内容整体偏上 `(72-56)/2 = 8px`
+  外层 `itemExtent` 把行高紧约束成 64 后，内容整体偏上 `(64-48)/2 = 8px`
   —— 表现为**没有 ID3（无歌手/专辑）的歌曲行内容与封面整体偏上**（2026-09-17 修复）。
-- **回归测试**：`test/song_tile_layout_test.dart`（真实 `itemExtent: 72` 列表里断言
+- **回归测试**：`test/song_tile_layout_test.dart`（真实 `itemExtent: density.rowHeight` 列表里断言
   标题/行首槽位/封面相对行中心居中，宽度 0.5px 内）。
-- 注意：`itemExtent` 是硬约束，超大字号（系统文字缩放）下行内容高于 72 时仍会被挤，
+- 注意：`itemExtent` 是硬约束，超大字号（系统文字缩放）下行内容高于行高时仍会被挤，
   属固定行高列表的固有取舍。
-- **多碟标头不画线**（2026-11-29）：`Disc N` 显示为全大写 `DISC N`，`labelMedium`
-  + 主色 + w700 + `letterSpacing: 1.2`，上间距 32、下 8。列表行本身无线，靠字体
-  对比（大写字标）而不是线条分组；试过的「第 2 张碟起加上方 hairline」观感偏表格，已弃用。
+- **副标题按页面收窄**（2026-12-04）：`SongTile.subtitleMode` 三档 —— `artistAndAlbum`
+  （默认）、`artistOnly`、`albumOnly`。专辑详情传 `artistOnly`（页头已写专辑名，合辑里
+  歌手逐行不同），歌手详情传 `albumOnly`（页头已写歌手名，专辑逐行不同）；音乐库 / 我的
+  收藏 / 播放列表详情 / 播放队列保持默认。收窄后首选字段为空会回落到另一项，副标题不会
+  整行消失，行高与垂直居中不受影响（`hasSubtitle` 与渲染共用同一份解析）。
+  回归测试：`test/song_tile_subtitle_test.dart`。
+- **列表密度两档**（2026-12-04）：`ListDensity`（`lib/core/constants/list_density.dart`）
+  是行高的**唯一出处** —— 舒适 = **64** / 封面 **48** / 两行；紧凑 = 48 / 封面 32 / 单行
+  「标题 · 歌手」。`SongTile` / `ListItemTile` 读调用方传入的 `density`，音乐库 /
+  歌手 / 专辑详情 / 我的收藏 / 播放列表详情五个列表同时用它算 `ListView.itemExtent`
+  与 `IndexScrollbar.itemExtent`（三者必须同源，见上文 72 的教训）。
+  - **行高 = 8 + leading + 8**：舒适档 `8 + 48 + 8 = 64`（Flutter `ListTile` 的
+    **两行 dense** 档），紧凑档 `8 + 32 + 8 = 48`。M3 spec 的两行项是 `8 + 56 + 8 = 72`，
+    桌面上明显偏大（56 的正方形封面 + 两行字，行高是 macOS 音乐 App 曲目行的两倍多），
+    2026-12-07 收到 dense 档。改行高时 leading 要跟着 `rowHeight − 16` 走。
+  - ⚠️ **`verticalPadding` 也是行高的下界**：`ListTile` 取
+    `max(rowHeight, 内容高 + 2 × verticalPadding, leading 高 + 2 × verticalPadding)`。
+    舒适档试过 16 配 64 —— 实测被撑成 **70**；现在是 8，改这两项要一起看。
+  - **标题与副标题之间不再额外留白**（2026-12-07 改回 M3 字号后）：1.5 / 1.43 的行高
+    自带半行距，两行墨迹之间约 8pt，够用；再塞 `SizedBox` 只会把文本块从 44 顶到 46，
+    贴近 48 的封面。
+    ⚠️ `ListTile` 的 `visualDensity` 必须显式 `VisualDensity.standard`：macOS 默认的
+    compact 会把行首块钳到 48（56 的封面被压成 56×48）、并把 `horizontalTitleGap`
+    缩掉 4（16 → 12）。详见 `Pitfalls.md` C23。
+  - **leading 是图片还是头像，尺寸不同**（M3 list item）：图片 **56×56**
+    （`ListDensity.coverSize`，歌曲行封面）；圆形文字头像 **40×40**
+    （`ListDensity.avatarSize`，歌手列表）。别让头像跟着 `coverSize` 走 —— 56 的圆圈在
+    64 的行里只剩 8 的留白，看着像块色块而不是头像。紧凑档头像 32（48 行里保 8 留白，
+    40 只剩 4）。骨架的圆形占位也读 `avatarSize`。
+  - 紧凑档单行用 `Text.rich` 拼「标题 · 首选字段」：用 `Row` + 两个 `Flexible`
+    会两边都被截断。首选字段跟 `SongSubtitleMode` 走（歌手页仍是专辑）。
+  - 「封面 → 标题」恒为 **16**，就取 `ListDensity.horizontalTitleGap`，行首块不再
+    额外补白（2026-12-06：原来的 +8 是在 44 的封面上补的，封面到 48、文字收紧之后
+    16 正好）。
+    ⚠️ 这个值**同时**决定行尾那侧的间距：Flutter 的实现是 `titleStart = leading 宽 +
+    gap`、`trailing` 前也留同一个 `gap`，想只改左侧不能用它。
+  - **只有两处显示序号**（2026-12-06 定）：专辑详情（`SongTile.leadingText` 内置槽，
+    配 `DISC N` 分碟，轨序是内容的一部分）和播放队列（位置就是语义）。
+    **播放列表详情不再显示序号** —— 它和音乐库 / 收藏 / 歌手详情一样，行首直接是封面，
+    封面左缘因此从 72 落到 32，五个列表的封面列终于在同一条竖线上。
+  - 内置序号槽位宽度两档都取 `ListDensity.leadingSlotWidth`（24），数字居中；
+    槽宽固定所以封面 / 标题位置与位数无关。24 装得下 3 位数（bodySmall 约 20px），
+    位数更多会出省略号。高度随档位缩（32 / 28）。
+  - **播放列表详情的排序模式**（2026-12-06）：
+    - **整行**是拖拽命中区（`ReorderableDragStartListener` 包住整行），不再只限封面；
+    - 封面位换成把手：同盒同位（`coverSize` × `coverSize`）、`Icons.drag_indicator` 20、
+      无底色，纯视觉提示，所以进出模式行内容不跳动，也不用给把手另开一列；
+    - 过渡动画由**页面持有的 `AnimationController`**（180ms，`easeOut`）驱动封面 ↔ 把手
+      交叉淡入。⚠️ 不要换成 `AnimatedSwitcher` / `AnimatedOpacity`：切模式会整体换掉
+      列表（`ListView` ↔ `ReorderableListView`），行是全新 element，隐式动画只会拿到
+      目标值、根本不播；显式控制器在页面层，行的 element 新旧都不影响它按当前值渲染；
+    - `onTap` 必须留**非空**回调（排序模式下给空实现）：`InkWell` 的 `enabled` 只看
+      `onTap` 这类回调是否为空，传 null 会把 hover 高亮和光标一起弄丢。点击不会播放
+      是因为指针一按下就被拖拽识别器接管，不是靠回调为空；
+    - 三点按钮用 `SongTile.menuEnabled: false` **置灰保留**，不要让它消失（行内容会突然
+      变宽）。实现上 `PopupMenuButton(enabled: false)` 还要显式给 `iconColor`
+      （`onSurface` 38%）—— 不给的话 PopupMenuButton 会自己给 `Icon` 上色，禁用灰不生效；
+      右键菜单关掉。
+  - 封面圆角按 `coverSize × 9%` 等比缩放（56 → 5.0，32 → 2.9）—— 写死 6 会让
+    56 的大封面看着是方角（相对圆角从 13.6% 掉到 10.7%）。
+  - 播放列表详情的行首封面也走 `density.coverSize` / `coverRadius`（紧凑 32/4.5），
+    不要留写死的 40 —— 那会让带把手的行明显比别的行"胖"。
+  - 封面上的播放中等化器三根柱子的宽度/间距/高度按图标尺寸派生 —— 写死 `3+1`
+    会在 14 的盒子里横向溢出 1px。
+  - 改密度靠**局部订阅**：列表外层包 `ListDensityBuilder`
+    （`lib/widgets/list_density_builder.dart`），它监听
+    `SettingsService.listDensityNotifier` 只重建该子树。**不要**指望 `MaterialApp`
+    整树重建把保活页带出来 —— 那些页是 `const ArtistsPage()` 之类的 const 实例，
+    会被 identical-widget 短路（`Pitfalls.md` C21）。
+  - **不跟随**：设置页 `OptionRow`（固定 72）、专辑/播放列表网格（另一条轴，未做）。
+  - **歌手行按密度换排法**（2026-12-05）：舒适档是「名字 / 计数」两行（与歌曲行
+    同一节奏，名字也能吃满整行）；紧凑档只有一行，计数挪到行尾箭头左侧。
+    不要两档都用行尾计数 —— 舒适档下中间会空出一大片，行也变得不"厚"。
+  - **播放队列固定紧凑档**（`ListDensity.queue`，2026-12-04）：队列是密集操作
+    列表、且行内不显示封面。行高与行组件都读同一个 `_kQueueDensity`，
+    `_kQueueTileExtent`／`locateCurrent` 的 `index * extent` 偏移因此自动跟随，
+    不要在那里再写死 72。
+  - **专辑详情的歌曲区固定紧凑档**（`ListDensity.albumDetail`，2026-12-04）：那里
+    是按碟/轨序排的曲目表、行数少，一行一首更贴近曲目表；**不**随全局密度变化。
+    要改哪页的适用范围，改的是这个作用域判断，不要再加新设置项。
+- **多碟标头不画线**（2026-11-29）：`Disc N` 显示为全大写 `DISC N`，`labelLarge`
+  + 主色 + w700 + `letterSpacing: 1.2`，内边距 `fromLTRB(4, 16, 0, 8)`（2026-12-06
+  由 15/26/0/8 收到现在这档：字号升一级、上下间距减半，标头不再比一组曲目还占地方）。
+  列表行本身无线，靠字体对比（大写字标）而不是线条分组；试过的「第 2 张碟起加上方
+  hairline」观感偏表格，已弃用。
 
 ### 6.1 当前播放高亮（2026-09-18）
 
@@ -203,8 +420,41 @@
   且 `isPlaying` 只有音乐库传了）。
 - 调用点共 6 处：音乐库 / 专辑详情 / 歌手详情 / 我的收藏 / 播放列表详情 / 播放队列。
   队列用 leading 的播放箭头指示当前项，并传 `showCurrentIndicator: false` 隐藏行尾图标。
-- **歌曲列表左右内边距统一 `EdgeInsets.fromLTRB(16, 4, 16, 16)`**：否则当前播放行的
-  高亮底色条宽度不一致（歌手详情原为 24/0/8/16）。队列保持通栏（右栏面板，故意不加）。
+- **行内容左右都是 16**（2026-12-06）：`SongTile` / `ListItemTile` 显式传
+  `contentPadding: EdgeInsetsDirectional.only(start: 16, end: 16)`。行首的 16 就是 M3 的
+  `list-item.leading-space`（高亮带边缘 → leading）；行尾覆盖 Flutter 的 M3 默认
+  `end 24`（与 token 的 16/16 不符，属已知偏差 flutter/flutter#141919），否则时长 / 三点
+  会比行首多缩 8px。
+  回归测试：`test/song_tile_layout_test.dart`「行内容左右都是 16」。
+- **列表排版用 M3 token，但刻意偏离 list 角色**（2026-12-07；唯一出处
+  `lib/core/constants/list_density.dart`，静态方法，两档密度共用）：
+  - `titleStyle` = `titleMedium`（16 / **w500** / 字距 +0.15 / 行高 1.5）+ `onSurface`
+  - `subtitleStyle` = `bodySmall`（12 / w400 / +0.4 / 1.33）+ `onSurfaceVariant`
+  - `metaStyle` = `labelSmall`（11 / w500 / +0.5 / 1.45）+ `onSurfaceVariant`
+  - ⚠️ **不要"改回 M3 默认"**：`ListTile` 的 M3 默认是 `bodyLarge`（16 / w400）+
+    `bodyMedium`（**14** / w400），body 阶梯只隔 2pt 且同字重，1x 桌面上 16/14 看起来是
+    同一个字号（2026-12-07 实机试过，副标题明显偏大）。现在的 16 : 12 = 1.33 才是桌面上
+    该有的两档差，w500 让标题再多一层重量。两行文本块 40（24 + 16），封面 48。
+  - **序号 / 时长这类行首行尾文字走 `metaStyle`**（= M3 的 leadingAndTrailingTextStyle）：
+    11pt 才装得下 24 宽的序号槽（`leadingSlotWidth`），14 写 3 位数会溢出、被省略号截断。
+  - **设置页是同一套**：`OptionRowText` 的标题读 `ListDensity.titleStyle`，副标题读
+    `optionRowSubtitleStyle` → `ListDensity.subtitleStyle`（原先是手改的 `bodySmall` 11，
+    已取消）。新增"标题 + 副标题"的行一律取这三个方法，别在页面里写 `textTheme.xxx`。
+  - **当前播放行加粗**是另一处刻意偏离（M3 只用 `primary` 上色）—— 保留是为了在没有
+    底色块的列表里也能一眼找到；要改只动 `SongTile` 的 `FontWeight.bold` 两处。
+- **播放队列行抽成 `QueueRow`**（`lib/features/player/queue_row.dart`，2026-12-06）：队列
+  不显示封面，行首那 24×28 的槽位轮着承担四种角色 —— 勾选框（删除模式）/ 拖拽把手
+  （排序模式）/ 播放图标（当前项）/ 序号。把手外观统一用 `RowDragHandle`
+  （`lib/widgets/row_drag_handle.dart`，**不带手势**：队列把槽位包进
+  `ReorderableDragStartListener`，播放列表详情是整行可拖）。⚠️ `ReorderableListView`
+  要求 key 落在**条目本身**（`QueueRow` 这层），见 `Pitfalls.md` C24。
+- **歌曲列表左右内边距统一 16**：否则当前播放行的高亮底色条宽度不一致（歌手详情原为 24/0/8/16）。队列也是左右 16（2026-12-06 由通栏改来：通栏时高亮带比右栏面板的其它内容宽出一整条）。详情页（专辑 / 播放列表 / 我的收藏）统一用 `kDetailSongListPadding`（左 24、其余 16；2026-11-30 顶部从 4 加到 16，正在播放的高亮行不再贴着详情块底边线），其余列表（音乐库 / 歌手详情）用 `fromLTRB(kListInset, 4, kListEndInset, 16)` = 16/4/14/16。
+- **高亮 / 悬停是圆角块**（2026-12-06）：`SongTile` / `ListItemTile` 给 `ListTile.shape`
+  传 `RoundedRectangleBorder` + `ListDensity.highlightRadius`（**8**，= M3 `shape.corner.small`，
+  也是项目里用得最多的圆角）。`shape` 同时决定
+  `Ink` 的背景形状和 InkWell 的 `customBorder`，所以选中底色与悬停水波一起裁圆。
+  M3 的 token（`list-item.container.shape`）本身是方角，这里是为了跟卡片观感一致而
+  刻意偏离；要调整只改 `highlightRadius`，别在页面里各写一个。
 - 行尾间距：播放态图标 → 时长文本 `right: 12`（原 8，读起来像一体），时长 → 更多菜单 `6`。
 - 回归测试：`test/song_tile_current_state_test.dart`（7 例，覆盖上述契约与两种 leading）。
 
@@ -349,6 +599,11 @@
   0x08）/ 硬件浏览器后退键 / ⌘`[` —— 统一走
   `lib/core/navigation/back_navigation.dart` 的 `BackNavigationHandler`
   （根 `Listener` + `addLateKeyEventHandler`，和 Esc 同一个理由：不抢输入控件）。
+- **菜单入口**（2026-12-05）：macOS「前往 › 返回」⌘`[`，与 Finder 的 Go › Back
+  同一位置与语义。**不可退时置灰** —— `CanGoBackObserver`（`route_observer.dart`）
+  在每次 push / pop / 弹层变化时把 `navigator.canPop()` 推给 `MenuService`
+  （`setCanGoBack` → 同一个 `updateMenuState` 通道）。有菜单项后 ⌘`[` 由原生先吃掉，
+  `BackNavigationHandler` 自动降级为非 macOS / 通道缺失时的兜底。
 - **行为**：`popTopRoute` —— 弹掉最上层路由。对话框 / 右键菜单 / BottomSheet 也在
   同一条 Navigator 上，所以它们同样算“一层”，会先被关掉。回到 Shell 时**什么都不做**
   （不切 tab、不退出应用）。
@@ -362,6 +617,74 @@
 - ⚠️ **不认 ⌘← / ⌘→**：macOS 菜单里它们是上一首 / 下一首。
 - 回归测试：`test/back_navigation_test.dart`（5 例：三种按键判定、侧键弹一层、
   ⌘`[` 弹一层、主键点击不算、在主界面时无动作）。
+
+### 10.2 ⌘F 聚焦当前 tab 的搜索（2026-12-05）
+
+- **入口**：⌘F（macOS）/ Ctrl+F（其他平台），以及 macOS 菜单「编辑 › 查找…」。
+  判定在 `lib/core/navigation/search_shortcut.dart`（`isSearchShortcut`），
+  由 `app.dart` 注册为 **late** key handler —— 与 Esc / 返回同一套理由：页面级
+  `Shortcuts` 在焦点停在路由 `FocusScopeNode` 上时收不到键。
+- **只在 Shell 在栈顶时生效**：`shouldHandleSearchShortcut(nav)` 就是
+  `!nav.canPop()`。详情页 / 播放页 / 对话框 / 弹出菜单 / BottomSheet 都算一层，
+  一律静默忽略（那些页面没有搜索框）。
+- **分发**：`ShellAction.focusSearch` 经 `ShellController.request` 广播。广播会到
+  达**所有**保活页面，各页必须自己比对 `controller.tab.value` 后才响应，否则切到
+  别的 tab 也会被点亮搜索。响应范围：音乐库 / 专辑 / 歌手 / 播放列表；设置页无搜索框。
+- **已在搜索态再按 ⌘F**：聚焦并**全选**已有查询（macOS 惯例），不退出搜索。
+  实现是 `ToolbarSearchFieldState.focusAndSelectAll()`，页面用
+  `GlobalKey<ToolbarSearchFieldState>` 调用。折叠动画途中按 ⌘F 会复位 `_closing`，
+  搜索框不会被撤掉。
+- **原生菜单**：`AppDelegate.editMenuItem()` 的「查找…」项 `target = self` →
+  `menuAction("find")` → `MenuService.find` → 同一个分发函数。有菜单项时它会先吃掉
+  ⌘F，Dart late handler 自动成为非 macOS / 通道缺失时的兜底，两者不重复触发。
+- ⚠️ 专辑 / 歌手页的 widget 在 `ShellPage` 里被**缓存成同一个实例**（`late final`），
+  这样传 controller 不会破坏 `Pitfalls.md` C21 的 identical-widget 短路。音乐库页的
+  `isInitialized` 会变，不能这样缓存。
+- 回归测试：`test/search_shortcut_test.dart`（组合键判定、⌘F 只计数一次、栈顶守卫）、
+  `test/toolbar_search_field_test.dart`（聚焦 + 全选、折叠途中复用不关闭）。
+
+### 10.3 ⌘1…⌘5 切换 tab（2026-12-05）
+
+- **入口**：⌘1…⌘5（macOS）/ Ctrl+1…5（其他平台），以及 macOS「前往」菜单的五个项。
+  判定在 `lib/core/navigation/tab_shortcut.dart`（`tabIndexFromKeyEvent`），与 ⌘F
+  同一个 late handler 机制。只认主键盘数字行、只认不带 Shift/Alt 的组合；⌘6…⌘9
+  与小键盘数字不匹配（不吞键）。
+- **菜单名为什么是「前往」**：`View` 的官方译名是「显示」，但本项目这些项是**位置
+  跳转**（进某个分区 / 播放页），更接近 Finder 的「前往」；`goMenuItem()` 放在
+  「编辑」之后、「窗口」之前。要改回 View 只需改 `menu.go` 的文案与函数名。
+  菜单内容：返回（⌘`[`）→ 分隔线 → 正在播放（⌘0）→ 分隔线 → 音乐库…设置
+  （⌘1…⌘5）。「显示」（View，列表密度 / 网格大小）与「前往」并列、位于其前 ——
+  Finder 的 View + Go 组合：显示管「怎么看」，前往管「去哪」。
+- **顺序**：序号 = `NavigationItem.values` 的下标（音乐库/专辑/歌手/播放列表/设置）。
+  Dart 侧自动跟随枚举；**原生「前往」菜单的项与 `AppDelegate.tabOrder` 要手动同步**，
+  与睡眠定时预设同样的「两处各一份」问题。
+- **三条跳转路径**（`app.dart` 的 `_switchTab`）：
+  0. **先**写 `tab.value`（再处理路由）—— 播放页收回 / 详情页退回时露出来的就是
+     目标 tab；
+  1. 播放页开着（`!_showBar.value`）→ 走 `_retractPlayer()`（从 `_openFromPlayer`
+     提取的收回段，反向动画 + 超时兜底），不瞬移；
+  2. 详情页 / 对话框 / 弹层菜单（`nav.canPop()`）→ `popUntil(isFirst)` 退回 Shell；
+  3. 已在 Shell → 什么都不用做（第 0 步已切完）。
+- **菜单打勾**：`MenuService.setActiveTab(NavigationItem.name)` 随 `ShellController.tab`
+  变化推送，`applyMenuItemState` 按 `tag` 对 `tabOrder` 比对打勾。它在同一个去重快照里
+  （`activeTab` 字段），不会让播放进度 tick 多推通道。
+- ⚠️ 与原生的双路径：有菜单项时原生先吃掉按键（菜单会闪），Dart late handler 只是
+  非 macOS / 通道缺失时的兜底，不会双触发。
+- 回归测试：`test/tab_shortcut_test.dart`（数字映射、修饰键过滤、⌘6…⌘9/小键盘不吞、
+  ⌘0 与切 tab 互不干扰、枚举顺序与原生菜单一致）。
+
+### 10.4 ⌘0 打开「正在播放」（2026-12-05）
+
+- **入口**：⌘0（macOS）/ Ctrl+0（其他平台），以及「前往」菜单第一项「正在播放」
+  （分隔线之上，与 ⌘1…⌘5 同一族 —— 「0 号页面」；「播放」菜单只留播放控制）。
+  判定是 `tab_shortcut.dart` 的 `isNowPlayingShortcut`（与 ⌘1…⌘5 共用同一套
+  「平台修饰键 + 数字行、拒绝 Shift/Alt」规则）。
+- **行为**：直接调 `_openPlayer()` —— 与点迷你底栏完全同一条路（含展开动画、底栏
+  先淡出、播放页已开时自动 no-op）。从详情页按也正常打开；对话框/弹层开着时会
+  盖在上面，收回后弹层还在。
+- **为什么选 ⌘0**：与 ⌘1…⌘5 同一族（「0 号页面 = 正在播放」），无系统/文本编辑冲突；
+  ⌘P 会与通用的「打印」约定打架。
+- 回归测试：`test/tab_shortcut_test.dart`（⌘0 命中、⇧⌘0 不命中、与切 tab 互不干扰）。
 
 ## 11. 容器变换菜单（2026-10-01）
 
@@ -446,6 +769,8 @@
 - **排序 / 删除模式下关掉右键**：那些模式里行上的手势已经是拖拽 / 勾选。
   `SongTile.contextMenuEnabled: false`（播放列表详情 `!_reorderMode`）、队列行
   传 `!_deleteMode && !_reorderMode`。
+- 网格卡片的三点在桌面悬停时才出现（封面右下角），显隐规则见 §20；专辑卡片
+  因此补了长按入口，触屏仍能开菜单。
 - 锚点由组件自己的 `onSecondaryTap` 回调交给调用方（`CardSurface` / `CoverCard` /
   `SongTile` / `ListItemTile` 都带），**必须现取** —— 网格/列表滚过之后控件位置
   就变了。`overlayRectOf` 对拿不到 `RenderBox` 的 context（Sliver 的 `itemBuilder`）
@@ -460,7 +785,8 @@
 
 - 入口：设置 › 外观 › 歌词显示（`lib/features/settings/lyrics_settings_page.dart`），
   以及播放页歌词工具栏的 `tune_rounded` 按钮；从播放页进入后返回，播放页必须重新同步设置并立即应用。
-- 设置 › 外观的卡片顺序固定为：主题模式 → 主题色 → 歌词显示 → 底栏播放进度填充。
+- 设置 › 外观的卡片顺序固定为：主题模式 → 主题色 → **网格大小** → **列表密度** →
+  歌词显示 → 底栏播放进度填充（2026-12-05 把网格大小提到列表密度之前，用户指定）。
 - 切歌时歌词区必须先清空旧文档并进入 loading；等 `PlayerService.loadedSongNotifier`
   指向当前曲后，再重新挂上 progress source 并 `loadDocument`。不能把
   `currentSongNotifier` 当成“新曲已加载”信号，否则旧歌词会挂在新歌下面，且
@@ -484,7 +810,8 @@
   - `OptionRow`：「leading 图标 + 标题/副标题 + 右槽」的三段式行；
   - `OptionRowText`：标题 + 副标题文本块（ListTile 行的 `title` 也用它）；
   - `ShrinkableTrailing`：右槽「宽度上限 + 等比缩小」（分段按钮用）；
-  - `optionRowSubtitleStyle`：副标题样式（11px、`onSurfaceVariant`）。
+  - `optionRowSubtitleStyle`：副标题样式，直接转调 `ListDensity.subtitleStyle`
+    （`bodySmall` 12 + `onSurfaceVariant`），**不要再手写字号**。
 - **何时用 `OptionRow`**：右槽是分段按钮、横向色板等「要占剩余宽度」的控件时。
   `ListTile.trailing` 只按内容固有宽度摆放，装不下这类弹性控件。
   **其余设置行继续用 `ListTile`**（M3 默认的内边距、icon 注入、水波 / hover / 焦点
@@ -533,21 +860,42 @@
   （旧页面里的 `0.8` / `156` 估算已删，页面注释也不再写“与内部一致”）。
 - 输入是**扣除页面内边距后**的内容区：宽版 `(卡宽 − 80, 高 − 48)`，
   窄版 `(窗宽 − 64, 高 − 48)`。
-- **纵排**：高度充足时 `min(内容宽, max(内容宽 × 0.8, 380))`（与改动前完全一致）；
-  高度不足时从该值向下收缩，但**不低于 380**——再低就改横排。168 = 间距 32 +
-  标题 2 行 64 + 4 + 操作行 48 + 4 + 元信息 16（改文本区结构时要同步这个常量）。
-- **上限撤掉、380 保留**：不设上限（1920 窗 → 550，2560 窗 → 755），380 是纵排的
-  硬下限。2026-10-26 曾把下限降到 260、上限压到 640，视觉上比原来小了一号，已撤回。
+- **纵排**：宽度主导尺寸 = `min(内容宽, max(内容宽 × 0.8, 380))`；高度不足时
+  从该值向下收缩到**纵排下限**，再低才切横排。下限分两套：
+  **宽版 240**（`kWideInfoMinVerticalCover`，信息卡在左栏）、
+  **窄版 380**（`kNarrowInfoMinVerticalCover`，信息卡占满窗口）。
+  172 = 间距 32 + 标题 2 行 64 + 4 + 操作行 48 + 4 + 信息行 20（编码胶囊比纯文字
+  高 4；改文本区结构时要同步这个常量）。
+- **“宽度基准”和“纵排下限”是不同概念**（2026-11-30 拆开）：`kSongInfoMinCover`(380)
+  只决定**宽裕时封面别比它小**；能不能保持竖排看的是各自的纵排下限。以前三者共用
+  一个 380，导致「500 宽信息列 + 矮窗口」明明放得下竖排（只是封面小一点），却掉进
+  168 小封面的横排。
+- **为什么宽窄不同**：宽版信息列宽度固定（`max(500, 窗口 × 0.4)`），矮窗口下按 380
+  直接切换太激进；窄版卡片是整窗居中的，封面低于 380 会显得很迷你，沿用原值。
+- **上限撤掉、380 保留**：不设上限（1920 窗 → 550，2560 窗 → 755）。2026-10-26
+  曾把宽度基准降到 260、上限压到 640，视觉上比原来小了一号，已撤回 —— 那次改的是
+  **宽度基准**，和纵排下限不是一回事。
 - **横排**：`min(内容宽 × 0.4, max(内容高, 120))`；下限 120，极矮窗交给外层滚动。
 - **迷你条**：固定 48。
 - 尺寸一律 `floor` 取整，避免半像素导致封面/文字边缘发虚。
-- **纵/横切换阈值：`内容高 ≥ 548`（380 + 168）**。窄窗/矮窗宁可切横排，也不要挤成
-  「小封面 + 文字贴着播放条」的纵排（906 × 451 这类窗口就是 2026-10-26 反馈的例子）。
+- **纵/横切换阈值（内容高）**：宽版 **412**（240 + 172）、窄版 **552**（380 + 172）。
+  窄窗/矮窗宁可切横排，也不要挤成「小封面 + 文字贴着播放条」的纵排（906 × 451
+  这类窗口的实际内容高只有 200 出头，仍是横排；2026-10-26 的反馈场景不变）。
 - 封面可点：有 `albumId` 或专辑名时点击封面打开专辑；无专辑信息时保持不可点
   （避免点了没反应）。悬停时封面轻微放大 3%（160ms）；叠色在亮色封面上不够
   明显，且封面是不透明图片、`InkWell` 水波会被盖住。
+- **封面底部投影**（2026-11-30）：`DecoratedBox` 套 `bottomDropShadow(scheme)` ——
+  与卡片/底栏同一套 3 条 `blurRadius: 0` 实线，圆角跟随封面，悬停放大时一起走。
+- **文件信息行**（2026-11-30）：编码（`M4A (ALAC)` 这类）包成**浅填充胶囊**靠左
+  （`onSurface` @0.07 的薄底、圆角 999、无描边、水平 8 / 垂直 2；**不要用
+  `surfaceContainer*` 填充**，浅色主题下和底片几乎同色；字色 `onSurfaceVariant`
+  @0.7，比正文淡）；采样率 / 位深以 ` | ` 连接、靠右、超长省略。
+  任一侧为空时自动退化，两侧都空则整行不占高度。
+- **歌手 · 专辑**（2026-11-30）：歌手最多占一半宽，剩余**全部**给专辑 —— 专辑能一路
+  延伸到 like / more 之前；平分时短歌手会白留半行（专辑被提前截断）。链接用
+  `Align` 只按文字宽度绘制，悬停底色不会铺满整段。
 - 回归测试：`test/song_info_card_layout_test.dart`（形态 / 大窗不封顶 / 高度收缩 /
-  横排钳制 / 取整 / 点封面打开专辑 / 悬停放大）。
+  横排钳制 / 取整 / 点封面打开专辑 / 悬停放大 / 编码胶囊与右侧规格）。
 
 ## 16. 歌词滚动条（2026-10-26）
 
@@ -559,6 +907,10 @@
 - **不悬停时不能只关 `thumbVisibility`**：程序化滚动仍会触发淡入。要把
   `ScrollbarThemeData.thumbColor` 设为透明，才能彻底不闪。
 - 悬停时恢复主题颜色并 `thumbVisibility: true`，保留滑块拖拽；移动端不显示滚动条。
+- **歌词工具条也走悬停显隐**（2026-11-30）：桌面平台默认隐藏，鼠标进入歌词卡片时
+  160ms 淡入，离开淡出；隐藏态 `IgnorePointer` + `ExcludeFocus`（不留幽灵点击/Tab
+  焦点），透明度不改变布局（歌词不会上下跳）。字号菜单打开期间钉住工具条（菜单在
+  卡片之外，鼠标移进去会触发 onExit）。触屏平台保持常显。工具条不铺背景色。
 - 回归测试：`test/lyrics_view_test.dart`「歌词滚动条只在鼠标位于歌词卡片上时显示」。
 
 ## 17. 「正在播放」展开 / 收起过渡（2026-10-27）
@@ -669,3 +1021,91 @@
 
 - 文案全部走 `songInfo*` 键；格式化函数在 `lib/core/utils/display_format.dart`
   （单位保留拉丁字母；日期用 `MaterialLocalizations.formatMediumDate`）。
+
+## 19. 播放页空态（2026-11-30）
+
+- **触发**：`clearQueue()` 会清空队列并 `release` 引擎（当前曲目一起没了），播放页进入空态；
+  库被剪空（`pruneQueue`）时也会到这里。
+- **控制带不隐藏**（2026-11-30 起）：音量、睡眠定时在空态下仍然可用。上一首/下一首按
+  `currentSong == null` 置空 `onPressed`（原生禁用态）；进度条 `PlayerProgressBar.enabled: false`
+  （滑块禁用、显示 `00:00 / 00:00`）；播放键复用 `PlayerBar.onEmptyPlay`。
+- **播放键 = 从音乐库随机开始**：`PlayerBar.onEmptyPlay` 与空态里的
+  `FilledButton`（"从音乐库随机播放"）走同一个 `_playRandomFromLibrary()` ——
+  `SongRepository.getAllSongs()` 作为队列、`Random().nextInt` 选起点。**只随机起点，
+  不改随机播放开关**，下一首仍按库里顺序走；库为空时弹 `libraryEmptyHint` 的 SnackBar。
+- **文案**：`playerPickSongToStart` 改为"按播放键从音乐库开始播放"；新增
+  `playerPlayRandomLibrary`（空态按钮 + 播放键 tooltip 共用）。
+- **全局迷你底栏不在此列**：无曲目时它的播放键仍禁用（入口只在播放页，避免在所有
+  页面都能“突然放歌”）。要统一时把兜底提到共用层，两处都调。
+
+## 20. 封面卡悬停动作（2026-12-04）
+
+专辑 / 播放列表网格的 `CoverCard` 把播放与菜单入口放在封面上，只在桌面出现。
+
+- **只在桌面构建**：`switch (defaultTargetPlatform)` 判定 macOS / Windows / Linux。
+  触屏没有 hover，两个动作**直接不构建**（跟随 Apple Music：长按出菜单、点卡片进
+  详情页播放），所以不留任何常显按钮或占位。
+- **布局**：播放按钮**居中**，直径随封面缩放 —— 取封面短边 ×0.28、钳在 **40–64**
+  （格子宽 140–260 → 实际约 40–64）；图标 0.54×、Tooltip 间距 0.7×，都按直径取
+  比例。三点固定**封面右下角**，直径取短边 ×0.1、钳在 **16–26**，图标 0.7×、
+  贴边 0.4×（20 的三点仍贴 8）。
+  两者都叠在 `Stack` 上（`Center` / `Positioned`），不参与布局 —— 显隐不会让
+  标题/副标题重排，文本区也不再为三点永久预留宽度。
+- **配色**：不用实心主题色 —— 亮色封面上会刺眼。播放按钮是**低饱和度、略透明的
+  主题色圆底**（HSL 饱和度 ×0.5、亮度 ≤0.34、alpha 0.82）+ **实心白图标**。
+  30% 白圆试过，浅色封面上会和封面融成一片、只剩白箭头浮着；压暗的主题色才能
+  让白箭头在亮底/暗底上都立得住。悬停遮罩保持 `black @36%`。三点用半透明黑圆
+  （`black @45%`）+ 白图标：小图标需要更实的底。
+- **显隐触发 = 悬停或焦点**：`hovering || focusWithin`。
+  `Focus(canRequestFocus: false, skipTraversal: true)` 只用来观察子树焦点
+  （`FocusNode.hasFocus` 已包含后代），自己不占 Tab 站点：Tab 到卡片 → 动作
+  显形 → 再 Tab 就到播放/三点，空格激活。
+- **隐藏态必须 `IgnorePointer` + `ExcludeFocus`**：`IgnorePointer` 只重写
+  `hitTest`，挡不住焦点；隐形但可聚焦会让空格激活看不见的按钮（与
+  `test/keyboard_focus_test.dart` 同一类回归）。
+- **遮罩永不接点击**：悬停时封面压 `black @28%`（与 `song_tile` 的播放遮罩同源），
+  白图标在亮封面上才有对比度。这层的 `IgnorePointer` 恒为真，否则点封面进不了详情。
+- **播放按钮只吃自己的命中区**：点封面其他位置仍是 `onTap`（打开详情）。
+- **按钮自身悬停：放大 8% + 变实心**（160ms）：卡片显形只是整体淡入，看不出
+  「这个圆可点」。实心 = 圆底 alpha 0.82 → 1.0，只用 `AnimatedContainer` 过渡颜色。
+  **不加投影**：3 条 0 blur 实线往下偏移，在圆形上会糊成一条竖向拖影，看起来像
+  圆被拉长了（卡片是矩形，同一套阴影没这个问题）。
+- **文案复用现成 key**：播放按钮 tooltip 用专辑的 `playerPlayAll`、歌单的
+  `playerPlay`；三点 `commonMore`。没有新增 ARB key。播放按钮的
+  `verticalOffset` 给到 32（默认 24 贴在 56 的圆边上太挤，按钮悬停还会放大）。
+- **触屏的菜单入口**：三点不构建，所以专辑卡片补了 `onLongPress`（歌单卡片本来
+  就有）。长按 / 鼠标右键 / 三点三处共用同一个菜单函数，锚点都是整张卡片。
+- 回归测试：`test/cover_card_test.dart`（隐藏态点击穿透、悬停显形并各自触发、
+  移出后隐藏、键盘 Tab 显形并激活、触屏不构建且长按可用）。
+
+## 21. Tooltip 统一策略（2026-12-04）
+
+- **只在一处定义**：`AppTheme._build` 的 `tooltipTheme` —— `waitDuration: 400ms`
+  （Flutter 默认是 0，鼠标掠过一排按钮会连环弹）、`showDuration: 3s`
+  （默认 1.5s，本应用中英混排的提示读不完）。
+  全仓 10 处显式 `Tooltip` + 47 处 `tooltip:`（`IconButton` 等）都走主题，不需要
+  逐个包。
+- **组件不再各自传** `waitDuration` / `showDuration`。需要偏离时只覆盖
+  `verticalOffset`：默认 24 对 56 的播放圆太挤，`CoverCard` 给 40。
+- **文案**照旧走 ARB；`Tooltip` 同时承担语义标签，所以只有「控件旁边已经有字」
+  的地方才加 `excludeFromSemantics`（例：侧栏选中项），避免读屏重复播报。
+
+## 22. 歌手行首头像悬停播放（2026-12-04）
+
+- **落点**：歌手列表（`ArtistsPage._buildList`）的首字圆圈换成了
+  `HoverPlayAvatar`（`lib/widgets/hover_play_avatar.dart`），`ListItemTile` 本身
+  不感知播放语义。直径仍是 44，颜色仍取 `primaryContainer` / `onPrimaryContainer`。
+- **形态 = ▶ + Tooltip，不是文字**：44 直径放不下「播放全部」，悬停/聚焦时圆圈
+  淡出换成实心 `primary` 圆底 + 白色播放图标，tooltip 复用 `playerPlayAll`。
+  淡入 160ms + 从 0.9 缩放，与封面卡同一节奏。
+- **只在桌面构建播放态**（macOS / Windows / Linux）：触屏没有 hover，点行仍是
+  进详情页再播放，不占位、不留常显按钮。
+- **手势隔离**：播放钮只吃自己的命中区，未显形时 `IgnorePointer` 让点击穿透到
+  行，点头像 = 进详情；显形后点头像 = 播放全部，不跳页。
+- **键盘**：头像用 `Focus.maybeOf` 盯住所在行的 InkWell 焦点节点，行获得焦点即
+  显形，再 Tab 进入播放键；隐藏态 `IgnorePointer` + `ExcludeFocus`，不给看不
+  见的按钮留 Tab 站点。
+- **没有可播歌曲**（`songCount == 0`）时不构建播放态，悬停仍是普通头像；右键
+  菜单的「播放全部」与头像共用 `_playAllSongs`，空列表回落 `artistNoPlayable`。
+- 回归测试：`test/hover_play_avatar_test.dart`（隐藏态点击穿透、悬停显形并触
+  发播放、移出后隐藏、键盘 Tab 显形并激活、触屏与空歌手不构建）。

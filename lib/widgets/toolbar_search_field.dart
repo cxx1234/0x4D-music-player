@@ -36,19 +36,37 @@ class ToolbarSearchField extends StatefulWidget {
   final double maxWidthFactor;
 
   @override
-  State<ToolbarSearchField> createState() => _ToolbarSearchFieldState();
+  State<ToolbarSearchField> createState() => ToolbarSearchFieldState();
 }
 
-class _ToolbarSearchFieldState extends State<ToolbarSearchField> {
+/// 公开的 State 类型：页面持有 `GlobalKey<ToolbarSearchFieldState>`，
+/// 用 [ToolbarSearchFieldState.focusAndSelectAll] 响应 ⌘F。
+class ToolbarSearchFieldState extends State<ToolbarSearchField> {
   final _controller = TextEditingController();
+  final _focusNode = FocusNode();
 
   /// 正在折叠动画中（点关闭后先折叠回 0，动画结束再回调 [ToolbarSearchField.onClose]）。
   bool _closing = false;
 
   @override
   void dispose() {
+    _focusNode.dispose();
     _controller.dispose();
     super.dispose();
+  }
+
+  /// 聚焦搜索框并全选已有文字（⌘F 已处于搜索态时）。
+  ///
+  /// 折叠动画途中按 ⌘F 也要能救回来：先复位 [_closing]，否则动画结束会把
+  /// 搜索框撤掉。
+  void focusAndSelectAll() {
+    if (_closing) setState(() => _closing = false);
+    _focusNode.requestFocus();
+    final text = _controller.text;
+    _controller.selection = TextSelection(
+      baseOffset: 0,
+      extentOffset: text.length,
+    );
   }
 
   void _clear() {
@@ -122,6 +140,7 @@ class _ToolbarSearchFieldState extends State<ToolbarSearchField> {
                   final radius = BorderRadius.circular(20);
                   return TextField(
                     controller: _controller,
+                    focusNode: _focusNode,
                     autofocus: true,
                     onChanged: widget.onChanged,
                     textInputAction: TextInputAction.search,

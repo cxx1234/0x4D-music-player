@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../core/constants/layout.dart';
+import '../../core/constants/list_density.dart';
 import '../../core/database/database.dart';
 import '../../core/services/service_locator.dart';
 import '../../core/utils/duration_format.dart';
@@ -12,17 +13,22 @@ import '../../core/utils/memoized_filter.dart';
 import '../../core/utils/search_util.dart';
 import '../../l10n/app_localizations.dart';
 import '../../l10n/l10n.dart';
+import '../../widgets/loading_state.dart';
 import '../../widgets/cached_album_art.dart';
 import '../../widgets/context_menu.dart';
 import '../../widgets/cover_card.dart';
 import '../../widgets/detail_header.dart';
 import '../../widgets/detail_top_bar.dart';
+import '../../widgets/grid_size_builder.dart';
+import '../../widgets/grid_size_button.dart';
+import '../../widgets/skeletons.dart';
 import '../../widgets/morph_menu.dart';
 import '../../widgets/page_toolbar.dart';
 import '../../widgets/search_empty_state.dart';
 import '../../widgets/song_tile.dart';
 import '../../widgets/toolbar_search_field.dart';
 import '../playlist/song_actions.dart';
+import '../shell/shell_controller.dart';
 import 'album_view_model.dart';
 
 /// 专辑副标题：优先显示 albumArtist；无则显示「多位歌手」。
@@ -32,7 +38,10 @@ String _albumSubtitle(AppLocalizations l10n, Album album) {
 }
 
 class AlbumsPage extends StatefulWidget {
-  const AlbumsPage({super.key});
+  /// Shell 控制器：⌘F 的「聚焦当前 tab 搜索」动作由此到达本页。
+  final ShellController? controller;
+
+  const AlbumsPage({super.key, this.controller});
 
   @override
   State<AlbumsPage> createState() => _AlbumsPageState();
@@ -44,18 +53,43 @@ class _AlbumsPageState extends State<AlbumsPage> {
   String _query = '';
   final _albumFilterCache = QueryFilterCache<Album>();
 
+  /// 搜索框句柄：⌘F 已在搜索态时要重新聚焦并全选。
+  final _searchKey = GlobalKey<ToolbarSearchFieldState>();
+  StreamSubscription<ShellAction>? _actionSub;
+
   @override
   void initState() {
     super.initState();
     _viewModel.addListener(_onChanged);
     _viewModel.start();
+    _actionSub = widget.controller?.actions.listen(_onShellAction);
   }
 
   @override
   void dispose() {
+    _actionSub?.cancel();
     _viewModel.removeListener(_onChanged);
     _viewModel.dispose();
     super.dispose();
+  }
+
+  /// ⌘F：动作是广播，只有当前 tab 响应（否则切到别的 tab 也会被点亮搜索）。
+  void _onShellAction(ShellAction action) {
+    if (action != ShellAction.focusSearch) return;
+    if (widget.controller?.tab.value == NavigationItem.albums) _focusSearch();
+  }
+
+  /// 打开搜索；已打开则聚焦并全选。
+  void _focusSearch() {
+    if (_searchActive) {
+      _searchKey.currentState?.focusAndSelectAll();
+      return;
+    }
+    setState(() => _searchActive = true);
+    // 新挂载的搜索框要等这一帧布局完才拿得到 State。
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => _searchKey.currentState?.focusAndSelectAll(),
+    );
   }
 
   void _onChanged() {
@@ -86,18 +120,17 @@ class _AlbumsPageState extends State<AlbumsPage> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-
-    if (_viewModel.loading) {
-      return const Center(child: CircularProgressIndicator());
-    }
-
+    final loading = _viewModel.loading;
     final albums = _filteredAlbums;
 
     return Column(
       children: [
-        _buildAppBar(albums.length),
+        // 加载中保留标题栏，只把内容区换成骨架 —— 切 tab 时不会先白屏再跳出版面。
+        _buildAppBar(loading ? null : albums.length),
         const Divider(height: 1),
-        if (albums.isEmpty)
+        if (loading)
+          const Expanded(child: GridSkeleton())
+        else if (albums.isEmpty)
           _searchActive
               ? Expanded(child: SearchEmptyState(query: _query))
               : _buildEmptyState(theme)
@@ -107,21 +140,25 @@ class _AlbumsPageState extends State<AlbumsPage> {
     );
   }
 
-  Widget _buildAppBar(int count) {
+  Widget _buildAppBar(int? count) {
     return PageToolbar(
       title: context.l10n.albumTitle,
-      subtitle: _searchActive
-          ? context.l10n.albumMatch(count)
-          : context.l10n.albumCount(count),
+      subtitle: count == null
+          ? null
+          : (_searchActive
+                ? context.l10n.albumMatch(count)
+                : context.l10n.albumCount(count)),
       actions: _searchActive
           ? [
               ToolbarSearchField(
+                key: _searchKey,
                 hintText: context.l10n.albumSearchHint,
                 onChanged: (v) => setState(() => _query = v),
                 onClose: _exitSearch,
               ),
             ]
           : [
+              const GridSizeButton(),
               IconButton(
                 icon: const Icon(Icons.search),
                 tooltip: context.l10n.commonSearch,
@@ -157,35 +194,57 @@ class _AlbumsPageState extends State<AlbumsPage> {
   }
 
   Widget _buildGrid(List<Album> albums) {
-    return Material(
-      type: MaterialType.transparency,
-      clipBehavior: Clip.hardEdge,
-      child: GridView.builder(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-        gridDelegate: const SliverGridDelegateWithClampedExtent(
-          maxCrossAxisExtent: 260,
-          minCrossAxisCount: 2,
-          maxCrossAxisCount: 8,
-          mainAxisSpacing: 16,
-          crossAxisSpacing: 16,
-          childAspectRatio: 0.76,
+    // 网格尺寸变化只重建这一棵子树（保活页是缓存实例，父级重建传不进来，
+    // 见 Pitfalls C21）。
+    return GridSizeBuilder(
+      builder: (context, gridSize) => Material(
+        type: MaterialType.transparency,
+        clipBehavior: Clip.hardEdge,
+        child: GridView.builder(
+          padding: const EdgeInsets.fromLTRB(
+            kContentInset,
+            kContentInset,
+            kContentInset,
+            16,
+          ),
+          gridDelegate: SliverGridDelegateWithClampedExtent(
+            maxCrossAxisExtent: gridSize.maxCrossAxisExtent,
+            minCrossAxisCount: 2,
+            maxCrossAxisCount: gridSize.maxCrossAxisCount,
+            mainAxisSpacing: 12,
+            crossAxisSpacing: 8,
+            // 封面按宽取方形，下面固定高文字块 —— 见 CoverCard.kCaptionHeight。
+            childAspectRatio: 1,
+            mainAxisExtentExtra: CoverCard.kCaptionHeight,
+          ),
+          itemCount: albums.length,
+          itemBuilder: (context, index) {
+            final album = albums[index];
+            // Builder 提供卡片自身的 context：菜单锚点要取卡片自己的 RenderBox
+            // （itemBuilder 的 context 会解析到 RenderSliverGrid）。
+            return Builder(
+              builder: (cardContext) => CoverCard(
+                cover: CachedAlbumArt(
+                  albumArtFilePath: album.albumArtFilePath,
+                  hasEmbeddedArt: album.albumArtFilePath != null,
+                  size: double.infinity,
+                  borderRadius: 0,
+                  decodeSizeHint: gridSize.maxCrossAxisExtent,
+                ),
+                title: album.name,
+                subtitle: _albumSubtitle(context.l10n, album),
+                onTap: () => _openAlbumDetail(context, album),
+                // 触屏没有三点，长按是卡片菜单的唯一入口。
+                onLongPress: () => _showAlbumMenu(album, cardContext),
+                onSecondaryTap: (ctx) => _showAlbumMenu(album, ctx),
+                // 悬停动作（桌面）：中央播放按钮 + 右下角三点。
+                onPlay: () => _playAlbum(album),
+                playTooltip: context.l10n.playerPlayAll,
+                onMore: () => _showAlbumMenu(album, cardContext),
+              ),
+            );
+          },
         ),
-        itemCount: albums.length,
-        itemBuilder: (context, index) {
-          final album = albums[index];
-          return CoverCard(
-            cover: CachedAlbumArt(
-              albumArtFilePath: album.albumArtFilePath,
-              hasEmbeddedArt: album.albumArtFilePath != null,
-              size: double.infinity,
-              borderRadius: 0,
-            ),
-            title: album.name,
-            subtitle: _albumSubtitle(context.l10n, album),
-            onTap: () => _openAlbumDetail(context, album),
-            onSecondaryTap: (cardContext) => _showAlbumMenu(album, cardContext),
-          );
-        },
       ),
     );
   }
@@ -196,7 +255,7 @@ class _AlbumsPageState extends State<AlbumsPage> {
     ).push(MaterialPageRoute(builder: (_) => AlbumDetailPage(album: album)));
   }
 
-  /// 专辑卡片的右键菜单：播放全部 / 添加到播放队列。
+  /// 专辑卡片的菜单：长按 / 鼠标右键 / 封面右下角三点**三处共用**。
   ///
   /// 不设「打开详情」——点卡片本身就是打开详情，右键重列一遍是重复项。菜单同
   /// 播放列表卡片那一套（从卡片底边向上长出来），两处观感一致。
@@ -215,22 +274,35 @@ class _AlbumsPageState extends State<AlbumsPage> {
     );
     if (value == null || !mounted) return;
 
+    switch (value) {
+      case 'play':
+        await _playAlbum(album);
+      case 'queue':
+        final songs = await _albumSongs(album);
+        if (songs == null) return;
+        // 空队列时 addToQueue 会自动开始播放（与歌曲菜单同一入口语义）。
+        await ServiceLocator.player.addToQueue(songs);
+    }
+  }
+
+  /// 播放整张专辑：菜单「播放全部」与卡片悬停播放按钮共用。
+  Future<void> _playAlbum(Album album) async {
+    final songs = await _albumSongs(album);
+    if (songs == null) return;
+    ServiceLocator.player.playFromList(songs, startIndex: 0);
+  }
+
+  /// 取专辑内歌曲；空专辑弹提示并返回 `null`。
+  Future<List<Song>?> _albumSongs(Album album) async {
     final songs = await ServiceLocator.songRepo.getSongsByAlbum(album.id);
-    if (!mounted) return;
+    if (!mounted) return null;
     if (songs.isEmpty) {
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text(context.l10n.albumNoPlayable)));
-      return;
+      return null;
     }
-
-    switch (value) {
-      case 'play':
-        ServiceLocator.player.playFromList(songs, startIndex: 0);
-      case 'queue':
-        // 空队列时 addToQueue 会自动开始播放（与歌曲菜单同一入口语义）。
-        await ServiceLocator.player.addToQueue(songs);
-    }
+    return songs;
   }
 }
 
@@ -353,7 +425,7 @@ class _AlbumDetailContentState extends State<_AlbumDetailContent> {
   Widget build(BuildContext context) {
     final player = ServiceLocator.player;
 
-    if (_loading) return const Center(child: CircularProgressIndicator());
+    if (_loading) return const LoadingState();
 
     return ListenableBuilder(
       // uiListenable（切歌/播放态/队列）：只订 currentSongNotifier 的话，
@@ -390,7 +462,7 @@ class _AlbumDetailContentState extends State<_AlbumDetailContent> {
                 clipBehavior: Clip.hardEdge,
                 child: ListView.builder(
                   controller: _scroll,
-                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+                  padding: kDetailSongListPadding,
                   itemCount: _rows.length,
                   itemBuilder: (context, index) {
                     final row = _rows[index];
@@ -401,6 +473,8 @@ class _AlbumDetailContentState extends State<_AlbumDetailContent> {
                     final isCurrent = song.id == player.currentSong?.id;
                     return SongTile(
                       song: song,
+                      // 专辑详情固定紧凑档：曲目表一行一首，不随全局密度变化。
+                      density: ListDensity.albumDetail,
                       isCurrentSong: isCurrent,
                       isPlaying: isCurrent && player.isPlaying,
                       onTap: () => ServiceLocator.player.playFromList(
@@ -408,6 +482,8 @@ class _AlbumDetailContentState extends State<_AlbumDetailContent> {
                         startIndex: row.songIndex,
                       ),
                       leadingText: song.trackNumber?.toString() ?? '',
+                      // 页头已写专辑名，行内只留歌手（合辑里逐行不同）。
+                      subtitleMode: SongSubtitleMode.artistOnly,
                       menuBuilder: (song) => songMenuItems(context.l10n, song),
                       onMenuSelected: (song, value) async {
                         await handleSongMenuAction(context, song, value);
@@ -446,10 +522,10 @@ class _DiscHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(15, 26, 0, 8),
+      padding: const EdgeInsets.fromLTRB(16, 16, 0, 8),
       child: Text(
         'DISC $disc',
-        style: theme.textTheme.labelMedium?.copyWith(
+        style: theme.textTheme.labelLarge?.copyWith(
           color: theme.colorScheme.primary,
           fontWeight: FontWeight.w700,
           letterSpacing: 1.2,

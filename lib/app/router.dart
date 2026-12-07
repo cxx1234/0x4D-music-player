@@ -28,12 +28,10 @@ class AppRouter {
     Widget page, {
     String? name,
     ValueNotifier<double>? progress,
-    ValueNotifier<bool>? revealed,
     GlobalKey? bandKey,
     VoidCallback? onDisposed,
   }) {
     return _DeferredStartRoute<void>(
-      revealed: revealed,
       settings: name != null ? RouteSettings(name: name) : null,
       transitionDuration: _transitionDuration,
       reverseTransitionDuration: _transitionDuration,
@@ -81,11 +79,7 @@ class _DeferredStartRoute<T> extends PageRouteBuilder<T> {
     required super.transitionsBuilder,
     required super.transitionDuration,
     required super.reverseTransitionDuration,
-    this.revealed,
   });
-
-  /// 展开动画走完时置 true（页面据此挂上延迟构建的内容）。
-  final ValueNotifier<bool>? revealed;
 
   /// `TransitionRoute.animation` 暴露的是 `_controller.view`（不是控制器），
   /// 所以必须在创建时把控制器本身留下来。
@@ -108,12 +102,6 @@ class _DeferredStartRoute<T> extends PageRouteBuilder<T> {
     // TickerFuture 正常完成，`Navigator` 的 whenCompleteOrCancel 才会把
     // 路由状态从 pushing 收回 idle。
     controller.stop(canceled: false);
-    final revealed = this.revealed;
-    if (revealed != null) {
-      controller.addStatusListener((status) {
-        if (status == AnimationStatus.completed) revealed.value = true;
-      });
-    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       // value >= 1：动画已经走完（不该再启动）；isAnimating：已经被放行过。
       if (!isActive || controller.isAnimating || controller.value >= 1) return;

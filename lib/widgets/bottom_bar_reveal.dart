@@ -36,7 +36,7 @@ class BottomBarReveal extends StatefulWidget {
     required this.child,
     this.bandKey,
     this.collapsedHeight = 64,
-    this.fallbackBandHeight = 140,
+    this.fallbackBandHeight = 64,
   });
 
   final Animation<double> animation;
@@ -52,6 +52,9 @@ class BottomBarReveal extends StatefulWidget {
   final double collapsedHeight;
 
   /// 量不到带高时的兜底（例如页面处于空态、没有播放条）。
+  ///
+  /// 只在首帧还没布局时用得到，所以取实际带高（宽版 64）而不是一个更大的
+  /// 估值——把旧的 140 换掉后，带子阶段收尾高度不会再跳一下。
   final double fallbackBandHeight;
 
   /// 带内内容淡入完成时的进度（≈ 带子长满的时刻）。
@@ -212,17 +215,24 @@ class _BottomBarRevealState extends State<BottomBarReveal> {
     if (status == AnimationStatus.forward) _scheduleMeasure();
   }
 
-  void _scheduleMeasure() {
+  /// 带高测量：首帧 [widget.bandKey] 可能还没布局，失败时重试几帧，
+  /// 避免一直用兜底高度。
+  void _scheduleMeasure([int attempt = 0]) {
     final key = widget.bandKey;
     if (key == null) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final box = key.currentContext?.findRenderObject() as RenderBox?;
-      if (box == null || !box.hasSize || box.size.height <= 0) return;
+      if (box == null || !box.hasSize || box.size.height <= 0) {
+        if (attempt < _kMaxMeasureAttempts) _scheduleMeasure(attempt + 1);
+        return;
+      }
       if (box.size.height == _bandHeight) return;
       setState(() => _bandHeight = box.size.height);
     });
   }
+
+  static const int _kMaxMeasureAttempts = 3;
 
   /// 给表面套上卡片外观：顶角圆角 + 向上投影（两者都是 0 时直接返回 child）。
   Widget _cardSurface({

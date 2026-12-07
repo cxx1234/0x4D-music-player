@@ -15,11 +15,14 @@ import '../../l10n/l10n.dart';
 import '../../widgets/hover_scrollbar_area.dart';
 import 'player_ui_state.dart';
 
+/// 工具条悬停淡入/淡出的时长。
+const Duration _kToolbarFade = Duration(milliseconds: 160);
+
 /// 歌词视图：上方菜单栏（文本大小）+ 歌词内容区。
 ///
-/// 菜单栏样式与播放队列工具栏一致：surface 背景 + 左侧 bodySmall 文本 +
-/// 右侧 20px IconButton。内容区在有歌词时渲染 flutter_lyric 的 [LyricView]，
-/// 无歌词时显示"暂无歌词"占位。
+/// 菜单栏默认隐藏，鼠标进入歌词卡片时淡入（与滚动条同一套悬停语言）；
+/// 不铺背景色，左侧 bodySmall 文本 + 右侧 20px IconButton。内容区在有歌词时
+/// 渲染 flutter_lyric 的 [LyricView]，无歌词时显示"暂无歌词"占位。
 class LyricsView extends StatefulWidget {
   final LyricController controller;
   final ThemeData theme;
@@ -90,6 +93,26 @@ class _LyricsViewState extends State<LyricsView> with WidgetsBindingObserver {
   /// 「当前是否有歌词」：只在有/无切换时通知，避免 setPosition 每帧重建歌词树。
   final ValueNotifier<bool> _hasLyrics = ValueNotifier(false);
 
+  /// 工具条显隐：桌面平台默认只在鼠标悬停歌词卡片时出现（与滚动条同一套语言）。
+  final ValueNotifier<bool> _toolbarVisible = ValueNotifier(false);
+  bool _hovering = false;
+
+  /// 工具条弹窗菜单打开期间钉住：鼠标移进菜单会触发 onExit。
+  bool _toolbarPinned = false;
+
+  /// 触屏平台没有 hover，始终显示工具条，否则入口永远不可见。
+  bool get _hoverRevealsToolbar => switch (defaultTargetPlatform) {
+    TargetPlatform.macOS ||
+    TargetPlatform.windows ||
+    TargetPlatform.linux => true,
+    _ => false,
+  };
+
+  void _syncToolbarVisible() {
+    _toolbarVisible.value =
+        !_hoverRevealsToolbar || _hovering || _toolbarPinned;
+  }
+
   LyricDocument? _lastDocument;
   bool _hasBuilt = false;
 
@@ -102,6 +125,7 @@ class _LyricsViewState extends State<LyricsView> with WidgetsBindingObserver {
     widget.controller.addListener(_syncHasLyrics);
     _lastDocument = widget.controller.document;
     _syncHasLyrics();
+    _syncToolbarVisible();
   }
 
   @override
@@ -136,6 +160,7 @@ class _LyricsViewState extends State<LyricsView> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     widget.controller.removeListener(_syncHasLyrics);
     _hasLyrics.dispose();
+    _toolbarVisible.dispose();
     super.dispose();
   }
 
@@ -188,6 +213,9 @@ class _LyricsViewState extends State<LyricsView> with WidgetsBindingObserver {
     final box = anchor.findRenderObject() as RenderBox?;
     final overlay = Overlay.of(anchor).context.findRenderObject() as RenderBox?;
     if (box == null || overlay == null) return;
+    // 菜单在歌词卡片之外：鼠标移进去会触发 onExit，先钉住工具条。
+    _toolbarPinned = true;
+    _syncToolbarVisible();
     final selected = await showMenu<LyricTextSize>(
       context: context,
       popUpAnimationStyle: kPopupMenuAnimationStyle,
@@ -204,6 +232,8 @@ class _LyricsViewState extends State<LyricsView> with WidgetsBindingObserver {
           ),
       ],
     );
+    _toolbarPinned = false;
+    if (mounted) _syncToolbarVisible();
     if (selected != null && selected != widget.uiState.lyricTextSize) {
       setState(() => widget.uiState.lyricTextSize = selected);
       // 写盘持久化（设置页不展示该选项，但跨重启保留）。
@@ -211,10 +241,12 @@ class _LyricsViewState extends State<LyricsView> with WidgetsBindingObserver {
     }
   }
 
-  /// 菜单栏：样式与 QueueView 工具栏一致（surface 背景 + 左文本 + 右按钮）。
+  /// 菜单栏：样式与 QueueView 工具栏一致（左文本 + 右按钮）。
+  ///
+  /// 不铺背景色：播放页整页铺了封面底片，任何实色都会在底片上切出一条带子。
   Widget _buildToolbar() {
     return Material(
-      color: theme.colorScheme.surface,
+      type: MaterialType.transparency,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
         child: Row(
@@ -344,26 +376,48 @@ class _LyricsViewState extends State<LyricsView> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     // 歌词区自成一合成层：当前行高亮/滚动刷新不波及相邻面板。
-    // 滚动条只在鼠标位于整张歌词卡片上时才显示（跟唱换行不闪）。
-    return HoverScrollbarArea(
-      child: RepaintBoundary(
-        child: Column(
-          children: [
-            _buildToolbar(),
-            Expanded(
-              // 宽模式仅内容区右侧留白 10（顶栏保持与队列一致，窄模式不额外加）。
-              child: Padding(
-                padding: EdgeInsets.only(right: widget.isNarrow ? 0 : 20),
-                child: widget.loadState == null
-                    ? _buildLyricsBody(null)
-                    : ValueListenableBuilder<LyricLoadState>(
-                        valueListenable: widget.loadState!,
-                        builder: (context, loadState, _) =>
-                            _buildLyricsBody(loadState),
-                      ),
+    // 滚动条与工具条都只在鼠标位于整张歌词卡片上时才出现（跟唱换行不闪）。
+    return MouseRegion(
+      onEnter: (_) {
+        _hovering = true;
+        _syncToolbarVisible();
+      },
+      onExit: (_) {
+        _hovering = false;
+        _syncToolbarVisible();
+      },
+      child: HoverScrollbarArea(
+        child: RepaintBoundary(
+          child: Column(
+            children: [
+              ValueListenableBuilder<bool>(
+                valueListenable: _toolbarVisible,
+                builder: (context, visible, child) => AnimatedOpacity(
+                  opacity: visible ? 1 : 0,
+                  duration: _kToolbarFade,
+                  curve: Curves.easeOut,
+                  child: IgnorePointer(
+                    ignoring: !visible,
+                    child: ExcludeFocus(excluding: !visible, child: child!),
+                  ),
+                ),
+                child: _buildToolbar(),
               ),
-            ),
-          ],
+              Expanded(
+                // 宽模式仅内容区右侧留白 10（顶栏保持与队列一致，窄模式不额外加）。
+                child: Padding(
+                  padding: EdgeInsets.only(right: widget.isNarrow ? 0 : 20),
+                  child: widget.loadState == null
+                      ? _buildLyricsBody(null)
+                      : ValueListenableBuilder<LyricLoadState>(
+                          valueListenable: widget.loadState!,
+                          builder: (context, loadState, _) =>
+                              _buildLyricsBody(loadState),
+                        ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

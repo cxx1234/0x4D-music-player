@@ -2,6 +2,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:txvziwm/core/utils/grid_layout.dart';
+import 'package:txvziwm/widgets/cover_card.dart';
 
 SliverGridRegularTileLayout _layoutFor(
   double width, {
@@ -9,6 +10,8 @@ SliverGridRegularTileLayout _layoutFor(
   int minCrossAxisCount = 2,
   int maxCrossAxisCount = 8,
   double crossAxisSpacing = 12,
+  double childAspectRatio = 0.76,
+  double mainAxisExtentExtra = 0,
 }) {
   final delegate = SliverGridDelegateWithClampedExtent(
     maxCrossAxisExtent: maxCrossAxisExtent,
@@ -16,7 +19,8 @@ SliverGridRegularTileLayout _layoutFor(
     maxCrossAxisCount: maxCrossAxisCount,
     mainAxisSpacing: 12,
     crossAxisSpacing: crossAxisSpacing,
-    childAspectRatio: 0.76,
+    childAspectRatio: childAspectRatio,
+    mainAxisExtentExtra: mainAxisExtentExtra,
   );
   final layout = delegate.getLayout(
     SliverConstraints(
@@ -71,6 +75,23 @@ void main() {
       expect(_layoutFor(100).crossAxisCount, 2);
       // 超宽窗口不高于 8 列
       expect(_layoutFor(10000).crossAxisCount, 8);
+    });
+
+    test('mainAxisExtentExtra 把固定文字块加在格子高度上（封面 1:1）', () {
+      const caption = CoverCard.kCaptionHeight;
+      final layout = _layoutFor(
+        358,
+        maxCrossAxisExtent: 260,
+        crossAxisSpacing: 16,
+        childAspectRatio: 1,
+        mainAxisExtentExtra: caption,
+      );
+      final tile = layout.getGeometryForChildIndex(0);
+      // 格子高 = 格宽 + 文字块高 → 封面区域（Expanded）严格是正方形。
+      expect(
+        tile.mainAxisExtent,
+        closeTo(tile.crossAxisExtent + caption, 0.001),
+      );
     });
 
     test('扣除间距后格子铺满一行', () {

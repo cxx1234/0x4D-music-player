@@ -21,6 +21,13 @@ class CachedAlbumArt extends StatefulWidget {
   /// The desired size (both width and height) of the album art.
   final double size;
 
+  /// [size] 为无限（网格卡片 / 拼图）时的解码尺寸（逻辑像素）。
+  ///
+  /// 网格卡片宽度由 delegate 决定、组件读不到，默认按 256 解码；封面网格放大
+  /// （设置 › 外观 › 网格大小）后必须由调用方传目标格宽，否则大封面会被放大显示
+  /// 而发虚。null = 用 [_kDefaultDecodeSize]。
+  final double? decodeSizeHint;
+
   /// Optional border radius.  Defaults to 8.
   final double borderRadius;
 
@@ -30,6 +37,7 @@ class CachedAlbumArt extends StatefulWidget {
     required this.hasEmbeddedArt,
     this.size = 300,
     this.borderRadius = 8,
+    this.decodeSizeHint,
   });
 
   @override
@@ -79,6 +87,7 @@ class _CachedAlbumArtState extends State<CachedAlbumArt> {
     final decodeWidth = albumArtDecodeWidth(
       _decodeSize,
       MediaQuery.devicePixelRatioOf(context),
+      hint: widget.decodeSizeHint,
     );
 
     // Determine whether we have a valid cached file to display.
@@ -141,15 +150,17 @@ Widget _buildPlaceholder(ThemeData theme, double size) {
 const int _kMinDecodeSize = 32;
 const int _kMaxDecodeSize = 2048;
 
-/// [size] 为 double.infinity（网格卡片 Expanded 填满 / 播放列表 2×2 拼图）时的
-/// 解码尺寸（逻辑像素）。网格卡片最大宽 ~260（maxCrossAxisExtent），256 与之
-/// 基本等宽（只有窗口宽到 8 列封顶时差 ≲2%，肉眼不可见），且远小于原图。
+/// [size] 为 double.infinity 且调用方没传 [CachedAlbumArt.decodeSizeHint] 时的
+/// 兜底解码尺寸（逻辑像素）。网格卡片会传档位目标宽（设置 › 外观 › 网格大小，
+/// 200–460），只有读不到尺寸的旧调用点才会落到这个 256。
 const double _kDefaultDecodeSize = 256;
 
 /// 计算封面解码宽度（物理像素）：按显示尺寸×设备像素比降采样并钳制；
-/// [size] 为无限时用 [_kDefaultDecodeSize]（此时无法从布局得知真实尺寸）。
+/// [size] 为无限时用 [hint]（网格 / 拼图知道目标尺寸时传入），否则
+/// [_kDefaultDecodeSize]。
 @visibleForTesting
-int albumArtDecodeWidth(double size, double dpr) {
-  final target = size.isFinite ? size * dpr : _kDefaultDecodeSize * dpr;
+int albumArtDecodeWidth(double size, double dpr, {double? hint}) {
+  final logical = size.isFinite ? size : (hint ?? _kDefaultDecodeSize);
+  final target = logical * dpr;
   return target.round().clamp(_kMinDecodeSize, _kMaxDecodeSize).toInt();
 }

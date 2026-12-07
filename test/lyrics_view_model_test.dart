@@ -5,19 +5,25 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:txvziwm/core/database/database.dart';
 import 'package:txvziwm/core/services/lyrics_view_model.dart';
+import 'package:txvziwm/core/services/metadata_service.dart';
 import 'package:txvziwm/core/utils/lyric_document_parser.dart';
 import 'package:txvziwm/core/services/play_queue.dart';
 import 'package:txvziwm/core/services/player_service.dart';
 
 import 'helpers/fake_audio_engine.dart';
 
-Song _song(String filePath, {String? lyricsFilePath}) => Song(
-  id: 1,
+Song _song(
+  String filePath, {
+  String? lyricsFilePath,
+  int id = 1,
+  bool embeddedLyrics = false,
+}) => Song(
+  id: id,
   title: 'T',
   filePath: filePath,
   fileName: 'T.mp3',
   hasEmbeddedArt: 0,
-  hasEmbeddedLyrics: 0,
+  hasEmbeddedLyrics: embeddedLyrics ? 1 : 0,
   dateAdded: DateTime(2024),
   playCount: 0,
   isFavorite: 0,
@@ -190,4 +196,156 @@ void main() {
       expect(viewModel.controller.activeLineIndex, 1);
     });
   });
+
+  group('外部 .lrc 缓存', () {
+    late Directory dir;
+    late FakeAudioEngine engine;
+    late PlayerService player;
+    late LyricsViewModel viewModel;
+
+    String currentText() =>
+        viewModel.controller.document?.lines.first.text ?? '';
+
+    Future<void> waitForText(String expected) async {
+      for (var i = 0; i < 100; i++) {
+        if (currentText() == expected) return;
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      fail('lyrics did not become "$expected" (got "${currentText()}")');
+    }
+
+    setUp(() async {
+      dir = Directory.systemTemp.createTempSync('lyric_cache_test');
+      File('${dir.path}/a.lrc').writeAsStringSync('[00:00.00]A one');
+      File('${dir.path}/b.lrc').writeAsStringSync('[00:00.00]B one');
+
+      engine = FakeAudioEngine();
+      player = PlayerService(engine, playQueue: PlayQueue(), random: Random(1));
+      await player.playFromList([
+        _song('${dir.path}/a.mp3', id: 1),
+        _song('${dir.path}/b.mp3', id: 2),
+      ]);
+
+      viewModel = LyricsViewModel(player, isChineseUi: () => true);
+      await waitForText('A one');
+    });
+
+    tearDown(() {
+      viewModel.dispose();
+      player.dispose();
+      dir.deleteSync(recursive: true);
+    });
+
+    test('切到下一首再回来，内容仍然正确', () async {
+      await player.next();
+      await waitForText('B one');
+
+      await player.previous();
+      await waitForText('A one');
+    });
+
+    test('文件被改写（mtime 变化）后重播必须读到新内容', () async {
+      await player.next();
+      await waitForText('B one');
+
+      final lrc = File('${dir.path}/a.lrc');
+      lrc.writeAsStringSync('[00:00.00]A two');
+      // 显式推后 mtime：同一毫秒内的写入可能被缓存当成未变化。
+      lrc.setLastModifiedSync(DateTime.now().add(const Duration(seconds: 5)));
+
+      await player.previous();
+      await waitForText('A two');
+    });
+  });
+
+  group('内嵌歌词缓存', () {
+    late Directory dir;
+    late FakeAudioEngine engine;
+    late PlayerService player;
+    late LyricsViewModel viewModel;
+    late _FakeMetadata metadata;
+
+    String currentText() =>
+        viewModel.controller.document?.lines.first.text ?? '';
+
+    Future<void> waitForText(String expected) async {
+      for (var i = 0; i < 100; i++) {
+        if (currentText() == expected) return;
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      fail('lyrics did not become "$expected" (got "${currentText()}")');
+    }
+
+    /// 等一轮解析（isolate）走完：这些用例断言的是「不应重读」，不是速度。
+    Future<void> settle() =>
+        Future<void>.delayed(const Duration(milliseconds: 200));
+
+    setUp(() async {
+      dir = Directory.systemTemp.createTempSync('lyric_embedded_test');
+      metadata = _FakeMetadata({
+        '${dir.path}/a.mp3': '[00:00.00]A emb',
+        '${dir.path}/b.mp3': '[00:00.00]B emb',
+      });
+      engine = FakeAudioEngine();
+      player = PlayerService(engine, playQueue: PlayQueue(), random: Random(1));
+      await player.playFromList([
+        _song('${dir.path}/a.mp3', id: 1, embeddedLyrics: true),
+        _song('${dir.path}/b.mp3', id: 2, embeddedLyrics: true),
+      ]);
+
+      viewModel = LyricsViewModel(
+        player,
+        isChineseUi: () => true,
+        metadataService: metadata,
+      );
+      await waitForText('A emb');
+    });
+
+    tearDown(() {
+      viewModel.dispose();
+      player.dispose();
+      dir.deleteSync(recursive: true);
+    });
+
+    test('切走再回来不重读内嵌标签', () async {
+      await player.next();
+      await waitForText('B emb');
+
+      await player.previous();
+      await waitForText('A emb');
+
+      expect(metadata.reads['${dir.path}/a.mp3'], 1);
+      expect(metadata.reads['${dir.path}/b.mp3'], 1);
+    });
+
+    test('切换翻译开关后内容正确且不重读标签', () async {
+      final original = viewModel.controller.document;
+
+      viewModel.setShowTranslation(false);
+      await settle();
+      expect(currentText(), 'A emb');
+
+      viewModel.setShowTranslation(true);
+      await settle();
+      expect(currentText(), 'A emb');
+
+      // 同一份来源 + 同一翻译设置复用同一个解析结果（不再起 isolate）。
+      expect(identical(viewModel.controller.document, original), isTrue);
+      expect(metadata.reads['${dir.path}/a.mp3'], 1);
+    });
+  });
+}
+
+/// 只负责内嵌歌词的元数据替身：记录每条路径被读了几次。
+class _FakeMetadata extends MetadataService {
+  _FakeMetadata(this.lyrics);
+
+  final Map<String, String?> lyrics;
+  final Map<String, int> reads = {};
+
+  @override
+  Future<String?> readEmbeddedLyrics(String filePath) async {
+    reads[filePath] = (reads[filePath] ?? 0) + 1;
+    return lyrics[filePath];
+  }
 }

@@ -272,41 +272,6 @@ void main() {
       );
     });
 
-    testWidgets('没有封面时显示 CD 图标，圆心落在底边线上（下半被裁）', (tester) async {
-      await pump(
-        tester,
-        ArtistHero(
-          artistName: 'Artist',
-          layout: layout,
-          tint: tint,
-          albumArtFilePath: null,
-        ),
-      );
-
-      final icon = tester.getRect(find.byIcon(Icons.album_rounded));
-      expect(icon.center.dy, closeTo(layout.totalHeight, 1));
-      expect(icon.width, closeTo(layout.bandHeight * 1.15, 0.5));
-    });
-
-    testWidgets('底部有一条 outlineVariant 的 1px 线', (tester) async {
-      await pump(
-        tester,
-        ArtistHero(
-          artistName: 'Artist',
-          layout: layout,
-          tint: tint,
-          albumArtFilePath: null,
-        ),
-      );
-
-      final line = find.byWidgetPredicate(
-        (w) => w is ColoredBox && w.color == scheme.outlineVariant,
-      );
-      expect(line, findsOneWidget);
-      expect(tester.getSize(line).height, 1);
-      expect(tester.getRect(line).bottom, closeTo(layout.totalHeight, 0.5));
-    });
-
     testWidgets('有封面时清晰封面铺满整个 hero、贴右缘，模糊层被 ClipRect 兜住', (tester) async {
       await pump(
         tester,

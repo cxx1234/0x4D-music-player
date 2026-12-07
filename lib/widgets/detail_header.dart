@@ -1,3 +1,4 @@
+import '../core/constants/layout.dart';
 import 'dart:math' as math;
 import 'dart:ui' show lerpDouble;
 
@@ -9,6 +10,15 @@ import 'play_all_button.dart';
 /// 详情块尺寸分档。
 enum DetailHeaderForm { compact, regular, tall }
 
+/// 详情块标题的排版档位。
+enum DetailHeaderTitleStyle {
+  /// 大而极轻：专辑详情的主视觉（`displaySmall` + `w100`）。
+  hero,
+
+  /// 小一号的粗体：播放列表 / 我的收藏（`headlineLarge` + `w700`）。
+  bold,
+}
+
 /// 分档边界（窗口高度，逻辑像素）。
 const double kDetailHeaderCompactMaxHeight = 820;
 const double kDetailHeaderTallMinHeight = 1080;
@@ -19,6 +29,19 @@ const double _kMetaButtonGap = 12;
 /// 详情块模糊底片的 scrim 强度：这里的字比 hero 小，压得重一些，
 /// 主题的 onSurface / onSurfaceVariant 才稳定够对比度。
 const double kDetailHeaderBackdropScrim = 0.70;
+
+/// 详情页歌曲列表的内边距。
+///
+/// **左 24 + 行首 16 = 40**，与 [DetailHeader.kHorizontalPadding] 同值：曲目封面、
+/// 头部封面、以及滚动折叠后停在左侧的统计信息，三者在同一条竖线上
+/// （`_buildFlyingMeta` 的折叠落点就是 `kHorizontalPadding`）。
+/// 顶部 / 底部 16：正在播放的高亮行不贴着详情块底边线；右 16 与其它歌曲列表一致。
+const EdgeInsets kDetailSongListPadding = EdgeInsets.fromLTRB(
+  24,
+  kContentInset,
+  kContentInset,
+  kContentInset,
+);
 
 /// 详情块的模糊底片：封面放大模糊 + 主题背景色 scrim，铺满整块头部。
 Widget _backdrop(BuildContext context, String artPath) {
@@ -100,32 +123,76 @@ Widget _coverFrame({
   );
 }
 
-/// 详情块标题（`headlineSmall` + bold，最多 2 行）。
-/// 标题字号：一行放得下就用 36（大而极轻的主视觉）。
+/// 详情块标题（最多 2 行）。
+/// [DetailHeaderTitleStyle.hero] 单行字号：36（大而极轻的主视觉）。
 const double kDetailHeaderTitleSize = 36;
 
-/// 要换行时降到 26：两行约 64px，仍塞得进最小档（封面 170）的右列，
-/// 头部不会被长标题撑高，飞行按钮也不会被裁在盒子里。
+/// [DetailHeaderTitleStyle.hero] 要换行时降到 26：两行约 64px，
+/// 仍塞得进最小档（封面 170）的右列，头部不会被长标题撑高，
+/// 飞行按钮也不会被裁在盒子里。
 const double kDetailHeaderTitleWrappedSize = 26;
 
+/// [DetailHeaderTitleStyle.bold] 单行的兜底字号；正常取主题 `headlineLarge`。
+const double kDetailHeaderBoldTitleSize = 32;
+
+/// [DetailHeaderTitleStyle.bold] 要换行时降到的字号（两行约 58px）。
+const double kDetailHeaderBoldTitleWrappedSize = 24;
+
+/// 解析出的标题样式：基础 `TextStyle`（已含字重）+ 单行 / 换行两档字号。
+@immutable
+class DetailHeaderTitleSpec {
+  const DetailHeaderTitleSpec({
+    required this.base,
+    required this.size,
+    required this.wrappedSize,
+  });
+
+  final TextStyle? base;
+  final double size;
+  final double wrappedSize;
+}
+
+/// 按档位从主题取字号，字重在这里统一（调用方不自己拼样式）。
+DetailHeaderTitleSpec resolveDetailHeaderTitleSpec(
+  ThemeData theme,
+  DetailHeaderTitleStyle style,
+) {
+  switch (style) {
+    case DetailHeaderTitleStyle.hero:
+      return DetailHeaderTitleSpec(
+        base: theme.textTheme.displaySmall?.copyWith(
+          fontWeight: FontWeight.w100,
+        ),
+        size: kDetailHeaderTitleSize,
+        wrappedSize: kDetailHeaderTitleWrappedSize,
+      );
+    case DetailHeaderTitleStyle.bold:
+      final base = theme.textTheme.headlineLarge;
+      final size = base?.fontSize ?? kDetailHeaderBoldTitleSize;
+      return DetailHeaderTitleSpec(
+        base: base?.copyWith(fontWeight: FontWeight.w700),
+        size: size,
+        wrappedSize: math.min(kDetailHeaderBoldTitleWrappedSize, size),
+      );
+  }
+}
+
 /// 标题：单行用大字号，换行就自动降一号（同 `maxLines: 2`，超长省略）。
-Widget _titleText(ThemeData theme, String title) {
-  final base = theme.textTheme.displaySmall?.copyWith(
-    fontWeight: FontWeight.w100,
-  );
+Widget _titleText(ThemeData theme, String title, DetailHeaderTitleStyle style) {
+  final spec = resolveDetailHeaderTitleSpec(theme, style);
   return LayoutBuilder(
     builder: (context, constraints) {
       final size = _titleSize(
         context: context,
         text: title,
-        base: base,
+        spec: spec,
         maxWidth: constraints.maxWidth,
       );
       return Text(
         title,
         maxLines: 2,
         overflow: TextOverflow.ellipsis,
-        style: base?.copyWith(fontSize: size),
+        style: spec.base?.copyWith(fontSize: size),
       );
     },
   );
@@ -135,13 +202,13 @@ Widget _titleText(ThemeData theme, String title) {
 double _titleSize({
   required BuildContext context,
   required String text,
-  required TextStyle? base,
+  required DetailHeaderTitleSpec spec,
   required double maxWidth,
 }) {
   final painter = TextPainter(
     text: TextSpan(
       text: text,
-      style: base?.copyWith(fontSize: kDetailHeaderTitleSize),
+      style: spec.base?.copyWith(fontSize: spec.size),
     ),
     maxLines: 1,
     textDirection: Directionality.of(context),
@@ -149,7 +216,7 @@ double _titleSize({
   )..layout(maxWidth: maxWidth);
   final fitsOneLine = !painter.didExceedMaxLines;
   painter.dispose();
-  return fitsOneLine ? kDetailHeaderTitleSize : kDetailHeaderTitleWrappedSize;
+  return fitsOneLine ? spec.size : spec.wrappedSize;
 }
 
 /// 详情页头部：封面块 + 标题 + 副标题 + 信息 + 可选操作。
@@ -188,10 +255,15 @@ class DetailHeader extends StatelessWidget {
     this.info,
     this.action,
     this.backdropArt,
+    this.titleStyle = DetailHeaderTitleStyle.hero,
   });
 
   /// 封面文件路径：非空时用它铺一层模糊底片（专辑详情的「封面色调」头部）。
   final String? backdropArt;
+
+  /// 标题排版档位：专辑详情用 [DetailHeaderTitleStyle.hero]（默认），
+  /// 播放列表 / 我的收藏用 [DetailHeaderTitleStyle.bold]（小一号的粗体）。
+  final DetailHeaderTitleStyle titleStyle;
 
   /// 封面圆角（与封面边长一起传给 [coverBuilder]）。
   static const double kCoverRadius = 12;
@@ -248,7 +320,7 @@ class DetailHeader extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _titleText(theme, title),
+                _titleText(theme, title, titleStyle),
                 if (subtitle != null || year != null) ...[
                   const SizedBox(height: 4),
                   Text(
@@ -323,10 +395,14 @@ class CollapsibleDetailHeader extends StatefulWidget {
     this.playAllEnabled = true,
     this.backdropArt,
     this.topInset = 0,
+    this.titleStyle = DetailHeaderTitleStyle.hero,
   });
 
   /// 封面文件路径：非空时展开态铺一层模糊底片，折叠过程中随进度淡出。
   final String? backdropArt;
+
+  /// 标题排版档位，与 [DetailHeader.titleStyle] 同义。
+  final DetailHeaderTitleStyle titleStyle;
 
   /// 顶栏高度：页面开了 `extendBodyBehindAppBar` 时传它，头部整体下移，
   /// 模糊底片顺带盖住顶栏那段（顶栏透明时看到的就是它）。
@@ -648,7 +724,10 @@ class _CollapsibleDetailHeaderState extends State<CollapsibleDetailHeader>
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                Opacity(opacity: 1 - t, child: _titleText(theme, widget.title)),
+                Opacity(
+                  opacity: 1 - t,
+                  child: _titleText(theme, widget.title, widget.titleStyle),
+                ),
                 const SizedBox(height: 4),
                 Opacity(
                   opacity: showInlineMeta ? 1 : 0,

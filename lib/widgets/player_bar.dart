@@ -26,6 +26,9 @@ class PlayerBar extends StatelessWidget {
   /// 睡眠定时服务；null 时从 `ServiceLocator` 取（未初始化则左侧槽位留空）。
   final SleepTimerService? sleepTimer;
 
+  /// 队列为空时播放键的兜底动作（播放页：从音乐库随机开始）。
+  final VoidCallback? onEmptyPlay;
+
   const PlayerBar({
     super.key,
     required this.player,
@@ -34,6 +37,7 @@ class PlayerBar extends StatelessWidget {
     this.compact = false,
     this.pulses,
     this.sleepTimer,
+    this.onEmptyPlay,
   });
 
   @override
@@ -43,6 +47,7 @@ class PlayerBar extends StatelessWidget {
     final timer =
         sleepTimer ??
         (ServiceLocator.isReady ? ServiceLocator.sleepTimer : null);
+    final hasSong = player.currentSong != null;
     return Material(
       // 与主界面底部栏一致：surfaceContainerLow 与页面背景区分。
       color: theme.colorScheme.surfaceContainerLow,
@@ -59,7 +64,8 @@ class PlayerBar extends StatelessWidget {
               builder: (context, _) => PlayerProgressBar(
                 position: player.position,
                 duration: player.duration,
-                onSeek: onSeek,
+                onSeek: hasSong ? onSeek : _ignoreSeek,
+                enabled: hasSong,
                 theme: theme,
               ),
             ),
@@ -89,6 +95,7 @@ class PlayerBar extends StatelessWidget {
                     theme: theme,
                     compact: compact,
                     pulses: pulses,
+                    onEmptyPlay: onEmptyPlay,
                   ),
                 ),
                 SizedBox(
@@ -106,6 +113,9 @@ class PlayerBar extends StatelessWidget {
 
 /// 音量块总宽（图标 20 + 间距 4 + 滑块 120）。左右各占一块使控制按钮居中。
 const double _kVolumeBlockWidth = 144;
+
+/// 空队列时进度条的占位回调（滑块已禁用，不会真正触发）。
+void _ignoreSeek(Duration _) {}
 
 /// 音量滑块：显示当前音量并拖动调整（0.0~1.0，持久化到 settings）。
 ///

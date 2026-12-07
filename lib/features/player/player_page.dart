@@ -12,7 +12,9 @@ import '../../core/models/lyric_text_size.dart';
 import '../../core/services/lyrics_view_model.dart';
 import '../../core/services/service_locator.dart';
 import '../../l10n/l10n.dart';
+import '../../widgets/blurred_cover_backdrop.dart';
 import '../../widgets/bottom_bar_reveal.dart';
+import '../../widgets/card_surface.dart';
 import '../../widgets/player_bar.dart';
 import '../../widgets/song_info_card.dart';
 import '../album/album_page.dart';
@@ -46,16 +48,12 @@ class PlayerPage extends StatefulWidget {
   /// 里面的进度条与控制按钮被裁掉半截。
   final ValueListenable<double>? reveal;
 
-  /// 展开动画是否已走完：右栏（歌词/队列）等重内容推迟到这一刻才挂。
-  final ValueListenable<bool>? revealed;
-
   const PlayerPage({
     super.key,
     required this.uiState,
     required this.onOpenDetail,
     this.bottomBarKey,
     this.reveal,
-    this.revealed,
   });
 
   @override
@@ -83,6 +81,17 @@ const EdgeInsets _kNarrowInfoPadding = EdgeInsets.symmetric(
   horizontal: 32,
   vertical: 24,
 );
+
+/// 整页底片的解码宽度上限（物理像素）：σ=48 之后看不出差别，省内存。
+const int _kPlayerBackdropDecodeWidth = 720;
+
+/// 整页底片的 scrim：上浅下深 —— 顶部留色彩，歌词/队列区回落到接近中性，
+/// 正文小字与歌词在任何封面上都有对比度。
+const List<double> _kPlayerBackdropScrimStops = [0.0, 0.55, 1.0];
+const List<double> _kPlayerBackdropScrimAlphas = [0.68, 0.82, 0.95];
+
+/// macOS 红绿灯压在底片上的顶部压暗高度（与歌手页 hero 同一套做法）。
+const double _kPlayerBackdropTopScrim = 16;
 
 /// 宽模式下信息卡宽度：最窄 [_kMinInfoCardWidth]，最宽为窗口全宽的
 /// [_kInfoCardFactor]。
@@ -190,90 +199,98 @@ class _PlayerPageState extends State<PlayerPage> {
       preferredSize: Size.fromHeight(
         kToolbarHeight + layoutConfig.playerTopBarTopReserve,
       ),
-      child: _lift(Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          // 顶部红绿灯预留区（macOS 45，其余 0）。
-          SizedBox(height: layoutConfig.playerTopBarTopReserve),
-          AppBar(
-            toolbarHeight: kToolbarHeight,
-            leading: IconButton(
-              icon: _CollapseArrow(reveal: widget.reveal),
-              tooltip: context.l10n.playerCollapse,
-              onPressed: () => Navigator.of(context).pop(),
-            ),
-            title: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(Icons.music_note_rounded),
+      child: _lift(
+        Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // 顶部红绿灯预留区（macOS 45，其余 0）。
+            SizedBox(height: layoutConfig.playerTopBarTopReserve),
+            AppBar(
+              toolbarHeight: kToolbarHeight,
+              // 透明顶栏：底片从窗口顶铺下来，这里不盖实色。
+              backgroundColor: Colors.transparent,
+              surfaceTintColor: Colors.transparent,
+              elevation: 0,
+              scrolledUnderElevation: 0,
+              leading: IconButton(
+                icon: _CollapseArrow(reveal: widget.reveal),
+                tooltip: context.l10n.playerCollapse,
+                onPressed: () => Navigator.of(context).pop(),
+              ),
+              title: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.music_note_rounded),
+                  const SizedBox(width: 8),
+                  // 字号与 DetailTopBar 标题一致（titleMedium）。
+                  Text(
+                    context.l10n.playerNowPlaying,
+                    style: theme.textTheme.titleMedium,
+                  ),
+                ],
+              ),
+              centerTitle: false,
+              actions: [
+                if (narrow) ...[
+                  // 窄模式：切换歌词/播放队列（选中高亮 + 图标换关闭，再点退出）
+                  _AppBarTab(
+                    icon: Icons.lyrics_rounded,
+                    label: context.l10n.playerLyricsTab,
+                    selected: _narrowTab == NarrowTab.lyrics,
+                    closeWhenSelected: true,
+                    onTap: () => setState(() {
+                      final cur = widget.uiState.narrowTab;
+                      widget.uiState.narrowTab = cur == NarrowTab.lyrics
+                          ? NarrowTab.player
+                          : NarrowTab.lyrics;
+                    }),
+                  ),
+                  _AppBarTab(
+                    icon: Icons.queue_music_rounded,
+                    label: context.l10n.playerQueueTab,
+                    iconSize: 24,
+                    selected: _narrowTab == NarrowTab.queue,
+                    closeWhenSelected: true,
+                    onTap: () => setState(() {
+                      final cur = widget.uiState.narrowTab;
+                      if (cur == NarrowTab.queue) {
+                        widget.uiState.narrowTab = NarrowTab.player;
+                      } else {
+                        // 从播放器/歌词切到队列：让队列打开后若当前项不在视口则自动定位。
+                        _locateOnQueueOpen = true;
+                        widget.uiState.narrowTab = NarrowTab.queue;
+                      }
+                    }),
+                  ),
+                ] else ...[
+                  // 宽模式：切换右栏内容（选中高亮 + 显示文字）
+                  _AppBarTab(
+                    icon: Icons.lyrics_rounded,
+                    label: context.l10n.playerLyricsTab,
+                    selected: !_showQueue,
+                    onTap: () =>
+                        setState(() => widget.uiState.showQueue = false),
+                  ),
+                  _AppBarTab(
+                    icon: Icons.queue_music_rounded,
+                    label: context.l10n.playerQueueTab,
+                    iconSize: 24,
+                    selected: _showQueue,
+                    onTap: () => setState(() {
+                      if (!widget.uiState.showQueue) {
+                        // 从歌词切到队列：让队列打开后若当前项不在视口则自动定位。
+                        _locateOnQueueOpen = true;
+                      }
+                      widget.uiState.showQueue = true;
+                    }),
+                  ),
+                ],
                 const SizedBox(width: 8),
-                // 字号与 DetailTopBar 标题一致（titleMedium）。
-                Text(
-                  context.l10n.playerNowPlaying,
-                  style: theme.textTheme.titleMedium,
-                ),
               ],
             ),
-            centerTitle: false,
-            actions: [
-              if (narrow) ...[
-                // 窄模式：切换歌词/播放队列（选中高亮 + 图标换关闭，再点退出）
-                _AppBarTab(
-                  icon: Icons.lyrics_rounded,
-                  label: context.l10n.playerLyricsTab,
-                  selected: _narrowTab == NarrowTab.lyrics,
-                  closeWhenSelected: true,
-                  onTap: () => setState(() {
-                    final cur = widget.uiState.narrowTab;
-                    widget.uiState.narrowTab = cur == NarrowTab.lyrics
-                        ? NarrowTab.player
-                        : NarrowTab.lyrics;
-                  }),
-                ),
-                _AppBarTab(
-                  icon: Icons.queue_music_rounded,
-                  label: context.l10n.playerQueueTab,
-                  iconSize: 24,
-                  selected: _narrowTab == NarrowTab.queue,
-                  closeWhenSelected: true,
-                  onTap: () => setState(() {
-                    final cur = widget.uiState.narrowTab;
-                    if (cur == NarrowTab.queue) {
-                      widget.uiState.narrowTab = NarrowTab.player;
-                    } else {
-                      // 从播放器/歌词切到队列：让队列打开后若当前项不在视口则自动定位。
-                      _locateOnQueueOpen = true;
-                      widget.uiState.narrowTab = NarrowTab.queue;
-                    }
-                  }),
-                ),
-              ] else ...[
-                // 宽模式：切换右栏内容（选中高亮 + 显示文字）
-                _AppBarTab(
-                  icon: Icons.lyrics_rounded,
-                  label: context.l10n.playerLyricsTab,
-                  selected: !_showQueue,
-                  onTap: () => setState(() => widget.uiState.showQueue = false),
-                ),
-                _AppBarTab(
-                  icon: Icons.queue_music_rounded,
-                  label: context.l10n.playerQueueTab,
-                  iconSize: 24,
-                  selected: _showQueue,
-                  onTap: () => setState(() {
-                    if (!widget.uiState.showQueue) {
-                      // 从歌词切到队列：让队列打开后若当前项不在视口则自动定位。
-                      _locateOnQueueOpen = true;
-                    }
-                    widget.uiState.showQueue = true;
-                  }),
-                ),
-              ],
-              const SizedBox(width: 8),
-            ],
-          ),
-        ],
-      )),
+          ],
+        ),
+      ),
     );
   }
 
@@ -285,125 +302,152 @@ class _PlayerPageState extends State<PlayerPage> {
       builder: (context, constraints) {
         final narrow = constraints.maxWidth < _kWideBreakpoint;
 
-        return Scaffold(
-          appBar: _buildAppBar(theme, narrow),
-          body: ListenableBuilder(
-            listenable: _viewModel,
-            builder: (context, _) {
-              final song = _viewModel.currentSong;
+        // 底色 / 底片 / 透明 Scaffold 三层：底片常驻（含顶栏区域），
+        // 正文与底部控制带的层级、内边距都不变。
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            ColoredBox(color: theme.colorScheme.surface),
+            const _PlayerBackdrop(),
+            Scaffold(
+              backgroundColor: Colors.transparent,
+              appBar: _buildAppBar(theme, narrow),
+              body: ListenableBuilder(
+                listenable: _viewModel,
+                builder: (context, _) {
+                  final song = _viewModel.currentSong;
 
-              // ── Empty state ────────────────────────────
-              if (song == null) {
-                return _lift(Center(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(
-                        Icons.music_note_rounded,
-                        size: 120,
-                        color: theme.colorScheme.primary,
-                      ),
-                      const SizedBox(height: 24),
-                      Text(
-                        context.l10n.nowPlayingNotPlaying,
-                        style: theme.textTheme.headlineMedium,
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        context.l10n.playerPickSongToStart,
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
+                  // ── Empty state ────────────────────────────
+                  if (song == null) {
+                    return _lift(
+                      Center(
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(
+                              Icons.music_note_rounded,
+                              size: 120,
+                              color: theme.colorScheme.primary,
+                            ),
+                            const SizedBox(height: 24),
+                            Text(
+                              context.l10n.nowPlayingNotPlaying,
+                              style: theme.textTheme.headlineMedium,
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              context.l10n.playerPickSongToStart,
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                            const SizedBox(height: 24),
+                            // 空队列不是死胡同：一键从音乐库随机开始，
+                            // 与底部控制带的播放键是同一个入口。
+                            FilledButton.icon(
+                              onPressed: _playRandomFromLibrary,
+                              icon: const Icon(Icons.shuffle_rounded),
+                              label: Text(context.l10n.playerPlayRandomLibrary),
+                            ),
+                          ],
                         ),
                       ),
-                    ],
-                  ),
-                ));
-              }
+                    );
+                  }
 
-              // ── 窄模式：播放器 / 歌词·队列（整体淡入淡出过渡）──
-              if (narrow) {
-                return _lift(AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 300),
-                  switchInCurve: Curves.easeOutCubic,
-                  switchOutCurve: Curves.easeInCubic,
-                  child: _narrowTab == NarrowTab.player
-                      ? KeyedSubtree(
-                          key: const ValueKey('player'),
-                          child: _buildNarrowPlayer(context, theme, song),
-                        )
-                      : KeyedSubtree(
-                          key: const ValueKey('lyricsqueue'),
-                          child: _buildNarrowLyricsQueue(context, theme, song),
-                        ),
-                ));
-              }
-
-              // ── 宽模式：信息卡（纵排）| 队列/歌词。底部全宽播放条已抽到
-              //    Scaffold.bottomNavigationBar（SnackBar 会自动顶到其上方）。──
-              return _lift(Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  SizedBox(
-                    width: wideInfoCardWidth(constraints.maxWidth),
-                    child: _buildWideInfo(context, theme, song),
-                  ),
-                  Expanded(
-                    child: _deferUntilRevealed(
-                      _RightPanel(
-                        viewModel: _viewModel,
-                        theme: theme,
-                        showQueue: _showQueue,
-                        uiState: widget.uiState,
-                        locateOnOpen: _locateOnQueueOpen,
-                        lyricsController: _lyrics.controller,
-                        hasTranslation: _lyrics.hasTranslationNotifier,
-                        lyricsLoadState: _lyrics.loadStateNotifier,
-                        onToggleTranslation: _toggleTranslation,
-                        onTextSizeChanged: _onTextSizeChanged,
-                        onLineTap: _handleLyricLineTap,
-                        onOpenSettings: _openLyricsSettings,
+                  // ── 窄模式：播放器 / 歌词·队列（整体淡入淡出过渡）──
+                  if (narrow) {
+                    return _lift(
+                      AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 300),
+                        switchInCurve: Curves.easeOutCubic,
+                        switchOutCurve: Curves.easeInCubic,
+                        child: _narrowTab == NarrowTab.player
+                            ? KeyedSubtree(
+                                key: const ValueKey('player'),
+                                child: _buildNarrowPlayer(context, theme, song),
+                              )
+                            : KeyedSubtree(
+                                key: const ValueKey('lyricsqueue'),
+                                child: _buildNarrowLyricsQueue(
+                                  context,
+                                  theme,
+                                  song,
+                                ),
+                              ),
                       ),
+                    );
+                  }
+
+                  // ── 宽模式：信息卡（纵排）| 队列/歌词。底部全宽播放条已抽到
+                  //    Scaffold.bottomNavigationBar（SnackBar 会自动顶到其上方）。──
+                  return _lift(
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        SizedBox(
+                          width: wideInfoCardWidth(constraints.maxWidth),
+                          child: _buildWideInfo(context, theme, song),
+                        ),
+                        Expanded(
+                          child: _deferUntilRevealed(
+                            _RightPanel(
+                              viewModel: _viewModel,
+                              theme: theme,
+                              showQueue: _showQueue,
+                              uiState: widget.uiState,
+                              locateOnOpen: _locateOnQueueOpen,
+                              lyricsController: _lyrics.controller,
+                              hasTranslation: _lyrics.hasTranslationNotifier,
+                              lyricsLoadState: _lyrics.loadStateNotifier,
+                              onToggleTranslation: _toggleTranslation,
+                              onTextSizeChanged: _onTextSizeChanged,
+                              onLineTap: _handleLyricLineTap,
+                              onOpenSettings: _openLyricsSettings,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-                  ),
-                ],
-              ));
-            },
-          ),
-          // 底部全宽播放条挂在 Scaffold.bottomNavigationBar：SnackBar(fixed)
-          // 会被自动顶到播放条上方，不再遮挡播放控制/进度/音量。
-          bottomNavigationBar: ListenableBuilder(
-            listenable: _viewModel,
-            builder: (context, _) {
-              // 空态（无可播歌曲）不显示播放条。
-              if (_viewModel.currentSong == null) {
-                return const SizedBox.shrink();
-              }
-              // 底色单独兜一层不参与淡出：`PlayerBar` 自己的 Material 也会被
-              // 一起淡掉，露出后面列表（收起时特别明显）。两层同色，视觉一致。
-              final surface = ColoredBox(
-                color: theme.colorScheme.surfaceContainerLow,
-                child: PlayerBar(
-                  key: widget.bottomBarKey,
-                  player: ServiceLocator.player,
-                  theme: theme,
-                  onSeek: _viewModel.seek,
-                  compact: narrow,
-                  // 快捷键/媒体键切歌、播放暂停时让对应按钮也亮一下。
-                  pulses: ServiceLocator.feedback.pulses,
-                ),
-              );
-              final reveal = widget.reveal;
-              if (reveal == null) return surface;
-              return ValueListenableBuilder<double>(
-                valueListenable: reveal,
-                child: surface,
-                builder: (context, value, child) => Opacity(
-                  opacity: BottomBarReveal.bandContentOpacity(value),
-                  child: child,
-                ),
-              );
-            },
-          ),
+                  );
+                },
+              ),
+              // 底部全宽播放条挂在 Scaffold.bottomNavigationBar：SnackBar(fixed)
+              // 会被自动顶到播放条上方，不再遮挡播放控制/进度/音量。
+              bottomNavigationBar: ListenableBuilder(
+                listenable: _viewModel,
+                builder: (context, _) {
+                  // 空态（无可播歌曲）也保留控制带：音量/睡眠定时仍然可用，
+                  // 播放键退化为「从音乐库随机开始」，上一首/下一首禁用。
+                  // 底色单独兜一层不参与淡出：`PlayerBar` 自己的 Material 也会被
+                  // 一起淡掉，露出后面列表（收起时特别明显）。两层同色，视觉一致。
+                  final surface = ColoredBox(
+                    color: theme.colorScheme.surfaceContainerLow,
+                    child: PlayerBar(
+                      key: widget.bottomBarKey,
+                      player: ServiceLocator.player,
+                      theme: theme,
+                      onSeek: _viewModel.seek,
+                      compact: narrow,
+                      // 快捷键/媒体键切歌、播放暂停时让对应按钮也亮一下。
+                      pulses: ServiceLocator.feedback.pulses,
+                      onEmptyPlay: _playRandomFromLibrary,
+                    ),
+                  );
+                  final reveal = widget.reveal;
+                  if (reveal == null) return surface;
+                  return ValueListenableBuilder<double>(
+                    valueListenable: reveal,
+                    child: surface,
+                    builder: (context, value, child) => Opacity(
+                      opacity: BottomBarReveal.bandContentOpacity(value),
+                      child: child,
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
         );
       },
     );
@@ -419,6 +463,8 @@ class _PlayerPageState extends State<PlayerPage> {
         final layout = resolveSongInfoCardLayout(
           contentWidth: constraints.maxWidth - _kWideInfoPadding.horizontal,
           contentHeight: constraints.maxHeight - _kWideInfoPadding.vertical,
+          // 宽版信息列窄而高，矮窗口下用更低的纵排下限（240 而不是 380）。
+          isWideLayout: true,
         );
 
         final card = _buildSongInfoCard(
@@ -435,10 +481,7 @@ class _PlayerPageState extends State<PlayerPage> {
           child: ConstrainedBox(
             constraints: BoxConstraints(minHeight: constraints.maxHeight),
             child: Center(
-              child: Padding(
-                padding: _kWideInfoPadding,
-                child: card,
-              ),
+              child: Padding(padding: _kWideInfoPadding, child: card),
             ),
           ),
         );
@@ -561,6 +604,25 @@ class _PlayerPageState extends State<PlayerPage> {
     ServiceLocator.player.toggleFavoriteForCurrent();
   }
 
+  /// 空队列时的兜底：整个音乐库作为队列，随机选一个起点开始播放。
+  ///
+  /// 随机只决定**起点**，不改「随机播放」开关 —— 下一首仍按库里的顺序走。
+  Future<void> _playRandomFromLibrary() async {
+    if (!ServiceLocator.isReady) return;
+    final songs = await ServiceLocator.songRepo.getAllSongs();
+    if (!mounted) return;
+    if (songs.isEmpty) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(context.l10n.libraryEmptyHint)));
+      return;
+    }
+    await ServiceLocator.player.playFromList(
+      songs,
+      startIndex: math.Random().nextInt(songs.length),
+    );
+  }
+
   // 跳歌手详情：优先按 FK 取，其次按名字回退（兜底老数据）。
   // 打开即关掉播放器（详情页替换其路由）并让 Shell 切到「歌手」tab。
   Future<void> _openArtist(BuildContext context, Song song) async {
@@ -619,19 +681,23 @@ class _PlayerPageState extends State<PlayerPage> {
     return lyrics.controller.position < document.lines.first.start;
   }
 
-  /// 展开动画期间不挂右侧面板（歌词/队列）。
+  /// 展开到该进度时才挂右栏（歌词/队列）。
   ///
-  /// 那棵树 build 一次要几十 ms（歌词排版 + 列表），而动画这 380ms 里它大半还被
-  /// 裁剪窗口挡在屏幕外。挂真内容的时机放在动画走完（progress 到 1）之后，这样
-  /// 首帧与逐帧光栅化都不含它，收尾那一帧也没有动画重叠。
+  /// 不等到 progress == 1：那棵树建一次要几十 ms（歌词排版 + 列表），放在收尾
+  /// 会让歌词"升完才出现"。改成过半就挂，歌词跟着页面上浮一起出现，而这一次
+  /// 性排版成本落在位移中段，目视抖动比放在收尾弱得多。
+  static const double _kPanelRevealProgress = 0.55;
+
+  /// 展开到一定进度后才挂右侧面板（歌词/队列）。
   ///
-  /// 只拦**第一次揭开**：一旦显示过就常驻，否则收起（progress 反向回到 0）时
-  /// 面板会瞬间消失，收卡片的过程右半边变空白。
+  /// 面板只拦**第一次**挂载：一旦显示过就常驻，否则收起（progress 反向回到 0）
+  /// 时面板会瞬间消失，收卡片的过程右半边变空白。
   Widget _deferUntilRevealed(Widget child) {
-    final revealed = widget.revealed;
-    if (revealed == null) return child;
+    final reveal = widget.reveal;
+    if (reveal == null) return child;
     return _RevealGate(
-      revealed: revealed,
+      progress: reveal,
+      threshold: _kPanelRevealProgress,
       pending: _panelReadiness,
       canShow: _panelCanShow,
       child: child,
@@ -654,6 +720,94 @@ class _PlayerPageState extends State<PlayerPage> {
         offset: Offset(0, BottomBarReveal.contentLiftFor(value)),
         child: RepaintBoundary(child: child),
       ),
+    );
+  }
+}
+
+// ─── 整页底片：当前曲目封面的静态模糊层 ──────────────────
+
+/// 播放页整页底片：封面模糊 + 上浅下深的 surface scrim。
+///
+/// 只订低频的 `currentSongNotifier`（切歌 / 播放态），不扩大会重建的页面子树；
+/// 底片本身静态，外层 [RepaintBoundary] 保证歌词动画重绘时不连带重算模糊。
+class _PlayerBackdrop extends StatelessWidget {
+  const _PlayerBackdrop();
+
+  @override
+  Widget build(BuildContext context) {
+    if (!ServiceLocator.isReady) return const SizedBox.shrink();
+    final player = ServiceLocator.player;
+    return RepaintBoundary(
+      child: ListenableBuilder(
+        listenable: player.currentSongNotifier,
+        builder: (context, _) {
+          final artPath = player.currentSong?.albumArtFilePath;
+          if (artPath == null) return const SizedBox.shrink();
+          return _PlayerBackdropLayers(artPath: artPath);
+        },
+      ),
+    );
+  }
+}
+
+class _PlayerBackdropLayers extends StatelessWidget {
+  const _PlayerBackdropLayers({required this.artPath});
+
+  final String artPath;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        BlurredCoverBackdrop(
+          artPath: artPath,
+          // 透明度全交给下面这层渐变，组件自身不再单铺一层 scrim。
+          scrim: Colors.transparent,
+          maxDecodeWidth: _kPlayerBackdropDecodeWidth,
+        ),
+        DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                for (final alpha in _kPlayerBackdropScrimAlphas)
+                  scheme.surface.withValues(alpha: alpha),
+              ],
+              stops: _kPlayerBackdropScrimStops,
+            ),
+          ),
+        ),
+        // 顶栏压着的 16px 再压暗一点，让 macOS 红绿灯看得见。
+        if (layoutConfig.playerTopBarTopReserve > 0)
+          Positioned(
+            left: 0,
+            right: 0,
+            top: 0,
+            height: _kPlayerBackdropTopScrim,
+            child: IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      Colors.black.withValues(
+                        alpha: theme.brightness == Brightness.dark
+                            ? 0.18
+                            : 0.10,
+                      ),
+                      Colors.transparent,
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
     );
   }
 }
@@ -707,6 +861,73 @@ class _FadeSlideTransition extends StatelessWidget {
           end: Offset.zero,
         ).animate(animation),
         child: child,
+      ),
+    );
+  }
+}
+
+/// 歌词 / 队列面板的一层：**隐藏时不销毁子树**。
+///
+/// 为什么不用 `AnimatedSwitcher`：它在动画结束后会移除旧 child，State 一销毁，
+/// `flutter_lyric` 的 `LyricViewSession`（连同整篇 `LyricLayout`）就没了 —— 下次
+/// 切回歌词要重新 `TextPainter.layout()` 每一行（实测约 70ms）。
+///
+/// 隐藏时三层保护：
+/// - `opacity == 0`：`RenderOpacity` 会跳过绘制，不产生重绘；
+/// - `TickerMode(false)`：停掉歌词的 float / transition ticker（包尊重它）；
+/// - `IgnorePointer`：不接收鼠标。
+class _PanelLayer extends StatelessWidget {
+  const _PanelLayer({
+    required this.visible,
+    required this.direction,
+    this.enterOnMount = false,
+    this.onHidden,
+    required this.child,
+  });
+
+  /// 这一层是否在前台。
+  final bool visible;
+
+  /// 进入方向：+1 从右滑入，-1 从左滑入。
+  final int direction;
+
+  /// 首次挂载时是否播放入场动画（按需挂载的队列层用）。
+  final bool enterOnMount;
+
+  /// 退场动画播完、且目标仍不可见时调用一次。
+  ///
+  /// 按需挂载的层（队列）用它决定何时真正卸载：切走的那一帧不能直接移除，
+  /// 否则就没有退场动画了。
+  final VoidCallback? onHidden;
+
+  final Widget child;
+
+  static const Duration _duration = Duration(milliseconds: 250);
+
+  @override
+  Widget build(BuildContext context) {
+    final target = visible ? 1.0 : 0.0;
+    return TweenAnimationBuilder<double>(
+      // 首次：常驻层直接到位（不闪），按需挂载的层从 0 开始。
+      tween: Tween<double>(begin: enterOnMount ? 0 : target, end: target),
+      duration: _duration,
+      curve: visible ? Curves.easeOutCubic : Curves.easeInCubic,
+      // ⚠️ `TickerMode` 只能包**被保活的子树**，不能包住驱动透明度的动画：
+      // 它会让子树里所有 Ticker 一起停，包括上面这个 TweenAnimationBuilder 自己
+      // —— 那样切走时透明度永远到不了 0，层会一直停在不透明状态（表现为
+      // 「歌词不隐藏、列表叠在上面」）。
+      onEnd: () {
+        // 只在「已切走、且退场动画播完」时通知；淡入结束不需要卸载。
+        if (!visible) onHidden?.call();
+      },
+      child: TickerMode(enabled: visible, child: child),
+      builder: (context, value, child) => IgnorePointer(
+        ignoring: !visible,
+        child: _FadeSlideTransition(
+          direction: direction,
+          animation: AlwaysStoppedAnimation<double>(value),
+          child: child!,
+        ),
       ),
     );
   }
@@ -768,57 +989,64 @@ class _NarrowLyricsQueue extends StatefulWidget {
 }
 
 class _NarrowLyricsQueueState extends State<_NarrowLyricsQueue> {
-  // 切换方向：+1 右（切到播放列表），-1 左（切到歌词）。
-  int _direction = 1;
+  /// 队列层是否还挂在树上。切回歌词后要留到退场动画结束（250ms）再卸载，
+  /// 否则「队列 → 歌词」这一侧就没有退出动画。
+  late bool _queueMounted = widget.tab == NarrowTab.queue;
 
   @override
   void didUpdateWidget(_NarrowLyricsQueue oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.tab != oldWidget.tab) {
-      _direction = widget.tab == NarrowTab.queue ? 1 : -1;
+    if (widget.tab == NarrowTab.queue && oldWidget.tab != NarrowTab.queue) {
+      // didUpdateWidget 在 build 之前：直接改字段即可，无需 setState。
+      _queueMounted = true;
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final isQueue = widget.tab == NarrowTab.queue;
-    // 内容块：歌词 ↔ 队列（淡入 + 朝标签方向滑动）。
-    // 迷你信息条与底部播放条由页面在下方叠加。
-    return AnimatedSwitcher(
-      duration: const Duration(milliseconds: 250),
-      switchInCurve: Curves.easeOutCubic,
-      switchOutCurve: Curves.easeInCubic,
-      transitionBuilder: (child, animation) => _FadeSlideTransition(
-        direction: _direction,
-        animation: animation,
-        child: child,
-      ),
-      child: isQueue
-          ? KeyedSubtree(
-              key: const ValueKey('queue'),
-              child: QueueView(
-                viewModel: widget.viewModel,
-                theme: widget.theme,
-                isNarrow: true,
-                uiState: widget.uiState,
-                locateOnOpen: widget.locateOnOpen,
-              ),
-            )
-          : KeyedSubtree(
-              key: const ValueKey('lyrics'),
-              child: LyricsView(
-                controller: widget.lyricsController,
-                theme: widget.theme,
-                uiState: widget.uiState,
-                isNarrow: true,
-                hasTranslation: widget.hasTranslation,
-                loadState: widget.lyricsLoadState,
-                onToggleTranslation: widget.onToggleTranslation,
-                onTextSizeChanged: widget.onTextSizeChanged,
-                onLineTap: widget.onLineTap,
-                onOpenSettings: widget.onOpenSettings,
-              ),
+    // 歌词**常驻**：切到队列时只淡出 + 停 ticker，`LyricViewSession` 与整篇
+    // 排版都保留，切回来不再重排（原来 AnimatedSwitcher 会销毁 State，
+    // 每次切回都要重新 TextPainter.layout 整篇歌词，约 70ms）。
+    // 队列仍按需挂载：它自己的滚动恢复与「打开时定位」都依赖 initState。
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        _PanelLayer(
+          visible: !isQueue,
+          direction: -1,
+          child: LyricsView(
+            controller: widget.lyricsController,
+            theme: widget.theme,
+            uiState: widget.uiState,
+            isNarrow: true,
+            hasTranslation: widget.hasTranslation,
+            loadState: widget.lyricsLoadState,
+            onToggleTranslation: widget.onToggleTranslation,
+            onTextSizeChanged: widget.onTextSizeChanged,
+            onLineTap: widget.onLineTap,
+            onOpenSettings: widget.onOpenSettings,
+          ),
+        ),
+        if (isQueue || _queueMounted)
+          _PanelLayer(
+            visible: isQueue,
+            enterOnMount: true,
+            direction: 1,
+            onHidden: () {
+              if (mounted && widget.tab != NarrowTab.queue) {
+                setState(() => _queueMounted = false);
+              }
+            },
+            child: QueueView(
+              viewModel: widget.viewModel,
+              theme: widget.theme,
+              isNarrow: true,
+              uiState: widget.uiState,
+              locateOnOpen: widget.locateOnOpen,
             ),
+          ),
+      ],
     );
   }
 }
@@ -902,15 +1130,14 @@ class _RightPanel extends StatefulWidget {
 }
 
 class _RightPanelState extends State<_RightPanel> {
-  // 切换方向：+1 向右（切到播放列表），-1 向左（切到歌词）。
-  int _direction = 1;
+  /// 队列层是否还挂在树上（退场动画期间保留，见 [onHidden]）。
+  late bool _queueMounted = widget.showQueue;
 
   @override
   void didUpdateWidget(_RightPanel oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.showQueue != oldWidget.showQueue) {
-      // 内容朝所点标签方向移动：播放列表（右）→ +1，歌词（左）→ -1。
-      _direction = widget.showQueue ? 1 : -1;
+    if (widget.showQueue && !oldWidget.showQueue) {
+      _queueMounted = true;
     }
   }
 
@@ -918,41 +1145,44 @@ class _RightPanelState extends State<_RightPanel> {
   Widget build(BuildContext context) {
     return Column(
       children: [
-        // ── Content（队列 ↔ 歌词：淡入 + 朝标签方向轻滑）────
+        // ── Content（歌词常驻，队列按需挂载）────
         Expanded(
-          child: AnimatedSwitcher(
-            duration: const Duration(milliseconds: 250),
-            switchInCurve: Curves.easeOutCubic,
-            switchOutCurve: Curves.easeInCubic,
-            transitionBuilder: (child, animation) => _FadeSlideTransition(
-              direction: _direction,
-              animation: animation,
-              child: child,
-            ),
-            child: widget.showQueue
-                ? KeyedSubtree(
-                    key: const ValueKey('queue'),
-                    child: QueueView(
-                      viewModel: widget.viewModel,
-                      theme: widget.theme,
-                      uiState: widget.uiState,
-                      locateOnOpen: widget.locateOnOpen,
-                    ),
-                  )
-                : KeyedSubtree(
-                    key: const ValueKey('lyrics'),
-                    child: LyricsView(
-                      controller: widget.lyricsController,
-                      theme: widget.theme,
-                      uiState: widget.uiState,
-                      hasTranslation: widget.hasTranslation,
-                      loadState: widget.lyricsLoadState,
-                      onToggleTranslation: widget.onToggleTranslation,
-                      onTextSizeChanged: widget.onTextSizeChanged,
-                      onLineTap: widget.onLineTap,
-                      onOpenSettings: widget.onOpenSettings,
-                    ),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              _PanelLayer(
+                visible: !widget.showQueue,
+                direction: -1,
+                child: LyricsView(
+                  controller: widget.lyricsController,
+                  theme: widget.theme,
+                  uiState: widget.uiState,
+                  hasTranslation: widget.hasTranslation,
+                  loadState: widget.lyricsLoadState,
+                  onToggleTranslation: widget.onToggleTranslation,
+                  onTextSizeChanged: widget.onTextSizeChanged,
+                  onLineTap: widget.onLineTap,
+                  onOpenSettings: widget.onOpenSettings,
+                ),
+              ),
+              if (widget.showQueue || _queueMounted)
+                _PanelLayer(
+                  visible: widget.showQueue,
+                  enterOnMount: true,
+                  direction: 1,
+                  onHidden: () {
+                    if (mounted && !widget.showQueue) {
+                      setState(() => _queueMounted = false);
+                    }
+                  },
+                  child: QueueView(
+                    viewModel: widget.viewModel,
+                    theme: widget.theme,
+                    uiState: widget.uiState,
+                    locateOnOpen: widget.locateOnOpen,
                   ),
+                ),
+            ],
           ),
         ),
       ],
@@ -986,48 +1216,55 @@ class _AppBarTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final radius = BorderRadius.circular(20);
     // 未选中=仅图标+tooltip；选中=高亮 + 图标换「关闭」（可选）+ 文本（再点退出）。
     final displayIcon = closeWhenSelected && selected ? Icons.close : icon;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 4),
-      child: Material(
-        color: selected
-            ? theme.colorScheme.primaryContainer
-            : Colors.transparent,
-        borderRadius: BorderRadius.circular(20),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(20),
-          onTap: onTap,
-          child: Tooltip(
-            message: closeWhenSelected && selected
-                ? context.l10n.commonClose
-                : label,
-            child: SizedBox(
-              // 固定墨迹高度（不随图标尺寸变化）。
-              height: 36,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      displayIcon,
-                      size: iconSize,
-                      color: selected
-                          ? theme.colorScheme.onPrimaryContainer
-                          : theme.colorScheme.onSurfaceVariant,
-                    ),
-                    if (selected) ...[
-                      const SizedBox(width: 6),
-                      Text(
-                        label,
-                        style: theme.textTheme.labelLarge?.copyWith(
-                          color: theme.colorScheme.onPrimaryContainer,
-                          fontWeight: FontWeight.w600,
-                        ),
+      // 不描边；投影只给选中态 —— 未选中保持轻，两个胶囊不会都浮在底片上。
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: selected ? scheme.primaryContainer : null,
+          borderRadius: radius,
+          boxShadow: selected ? bottomDropShadow(scheme) : null,
+        ),
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            borderRadius: radius,
+            onTap: onTap,
+            child: Tooltip(
+              message: closeWhenSelected && selected
+                  ? context.l10n.commonClose
+                  : label,
+              child: SizedBox(
+                // 固定墨迹高度（不随图标尺寸变化）。
+                height: 36,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        displayIcon,
+                        size: iconSize,
+                        color: selected
+                            ? theme.colorScheme.onPrimaryContainer
+                            : theme.colorScheme.onSurfaceVariant,
                       ),
+                      if (selected) ...[
+                        const SizedBox(width: 6),
+                        Text(
+                          label,
+                          style: theme.textTheme.labelLarge?.copyWith(
+                            color: theme.colorScheme.onPrimaryContainer,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
               ),
             ),
@@ -1045,16 +1282,20 @@ class _AppBarTab extends StatelessWidget {
 /// 多掉十几帧。
 class _RevealGate extends StatefulWidget {
   const _RevealGate({
-    required this.revealed,
+    required this.progress,
+    required this.threshold,
     required this.canShow,
     required this.child,
     this.pending,
   });
 
-  /// 展开动画是否已走完。
-  final ValueListenable<bool> revealed;
+  /// 展开进度（0 → 1）。
+  final ValueListenable<double> progress;
 
-  /// [revealed] 之外的额外条件（如歌词文档是否就绪）。
+  /// 进度达到该值才允许挂载。
+  final double threshold;
+
+  /// [progress] 之外的额外条件（如歌词文档是否就绪）。
   final bool Function() canShow;
 
   /// [canShow] 依赖的通知源；变化时重新判断一次。
@@ -1067,32 +1308,57 @@ class _RevealGate extends StatefulWidget {
 }
 
 class _RevealGateState extends State<_RevealGate> {
+  /// 兜底时限：进度过半后若面板条件仍不满足（如歌词一直停在 `loading`），
+  /// 到点无条件放行，避免右半屏永久空白。
+  static const _fallbackDelay = Duration(milliseconds: 500);
+
   bool _shown = false;
+  Timer? _fallback;
 
   @override
   void initState() {
     super.initState();
-    _shown = widget.revealed.value && widget.canShow();
-    if (!_shown) {
-      widget.revealed.addListener(_maybeShow);
-      widget.pending?.addListener(_maybeShow);
-    }
+    _shown = _reached() && widget.canShow();
+    if (_shown) return;
+    widget.progress.addListener(_maybeShow);
+    widget.pending?.addListener(_maybeShow);
+    // 进度已过半、只等面板条件时，从此刻开始计时。
+    if (_reached()) _startFallback();
   }
 
   @override
   void dispose() {
-    widget.revealed.removeListener(_maybeShow);
+    _fallback?.cancel();
+    widget.progress.removeListener(_maybeShow);
     widget.pending?.removeListener(_maybeShow);
     super.dispose();
   }
 
+  bool _reached() => widget.progress.value >= widget.threshold;
+
   void _maybeShow() {
-    if (_shown) return;
-    if (!widget.revealed.value || !widget.canShow()) return;
-    // 显示过之后不再关心：拆掉监听，逐帧零开销。
-    widget.revealed.removeListener(_maybeShow);
-    widget.pending?.removeListener(_maybeShow);
+    if (_shown || !_reached()) return;
+    _startFallback();
+    if (!widget.canShow()) return;
+    _detach();
     setState(() => _shown = true);
+  }
+
+  void _startFallback() => _fallback ??= Timer(_fallbackDelay, _forceShow);
+
+  void _forceShow() {
+    _fallback = null;
+    if (_shown || !mounted) return;
+    _detach();
+    setState(() => _shown = true);
+  }
+
+  /// 显示过之后不再关心：拆掉监听与定时器，逐帧零开销。
+  void _detach() {
+    _fallback?.cancel();
+    _fallback = null;
+    widget.progress.removeListener(_maybeShow);
+    widget.pending?.removeListener(_maybeShow);
   }
 
   @override

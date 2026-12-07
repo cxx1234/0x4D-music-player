@@ -80,7 +80,7 @@ LyricPreset buildLyricPreset({
       duration: Duration(milliseconds: 240),
     ),
     highlight: wordHighlight
-        ? LyricHighlight.solid(primary.withValues(alpha: 0.5))
+        ? LyricHighlight.solid(_wordHighlightFill(primary, theme.brightness))
         : const LyricHighlight.none(),
     lineTransition: isSlide
         ? _slideTransition(slideAlignment)
@@ -109,6 +109,12 @@ LyricPreset buildLyricPreset({
       simulateTiming: wordLift || wordHighlight,
     ),
   );
+}
+
+/// 逐字填充色：浅色主题的底片会把半透明 primary 洗淡（和未唱部分的
+/// onSurface 拉不开差距），因此提高不透明度；深色主题保持原来的 0.5。
+Color _wordHighlightFill(Color primary, Brightness brightness) {
+  return primary.withValues(alpha: brightness == Brightness.dark ? 0.5 : 0.85);
 }
 
 LyricLineTransition _lineTransition(LyricLineTransitionStyle style) {

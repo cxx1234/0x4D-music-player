@@ -272,8 +272,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsAccentTitle => 'Accent color';
 
   @override
-  String get settingsAccentSubtitle =>
-      'Pick an accent color or follow the system';
+  String get settingsAccentSubtitle => 'Pick the interface accent color';
 
   @override
   String get settingsThemeTitle => 'Theme';
@@ -295,6 +294,38 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get settingsNowPlayingFillSubtitle =>
       'The bar background fills left to right while playing';
+
+  @override
+  String get settingsListDensityTitle => 'List density';
+
+  @override
+  String get settingsListDensitySubtitle =>
+      'Row height for song and artist lists';
+
+  @override
+  String get settingsGridSizeTitle => 'Grid size';
+
+  @override
+  String get settingsGridSizeSubtitle =>
+      'Cover grid on the album and playlist pages';
+
+  @override
+  String get gridSizeSmall => 'Small';
+
+  @override
+  String get gridSizeMedium => 'Medium';
+
+  @override
+  String get gridSizeLarge => 'Large';
+
+  @override
+  String get gridSizeExtraLarge => 'Extra large';
+
+  @override
+  String get listDensityComfortable => 'Comfortable';
+
+  @override
+  String get listDensityCompact => 'Compact';
 
   @override
   String get settingsLogsTitle => 'Logs';
@@ -783,6 +814,9 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get libraryScanInProgress => 'A scan is already running, please wait';
+
+  @override
   String get commonSave => 'Save';
 
   @override
@@ -1145,7 +1179,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get playerQueueTab => 'Queue';
 
   @override
-  String get playerPickSongToStart => 'Pick a song to start playing';
+  String get playerPickSongToStart => 'Press play to start from your library';
+
+  @override
+  String get playerPlayRandomLibrary => 'Play random from library';
 
   @override
   String get lyricsTitle => 'Lyrics';

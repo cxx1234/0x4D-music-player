@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
+import '../../core/constants/list_density.dart';
+import '../../core/constants/layout.dart';
 import '../../core/constants/motion.dart';
 import '../../core/database/database.dart';
 import '../../core/database/song_sort_order.dart';
@@ -17,8 +19,10 @@ import '../../l10n/l10n.dart';
 import '../../widgets/animated_collapse.dart';
 import '../../widgets/card_surface.dart';
 import '../../widgets/index_scrollbar.dart';
+import '../../widgets/list_density_builder.dart';
 import '../../widgets/page_toolbar.dart';
 import '../../widgets/search_empty_state.dart';
+import '../../widgets/skeletons.dart';
 import '../../widgets/song_tile.dart';
 import '../../widgets/toolbar_search_field.dart';
 import '../playlist/song_actions.dart';
@@ -50,6 +54,9 @@ class _LibraryPageState extends State<LibraryPage> {
   String _query = '';
   final _songFilterCache = QueryFilterCache<Song>();
   final _songScrollController = ScrollController();
+
+  /// 搜索框句柄：⌘F 已在搜索态时要重新聚焦并全选。
+  final _searchKey = GlobalKey<ToolbarSearchFieldState>();
   StreamSubscription<ShellAction>? _actionSub;
 
   @override
@@ -61,13 +68,52 @@ class _LibraryPageState extends State<LibraryPage> {
     _actionSub = widget.controller?.actions.listen(_onShellAction);
   }
 
-  /// Shell 动作：导入文件夹 / 强制刷新（设置页触发后切回本页执行）。
+  /// Shell 动作：导入文件夹 / 强制刷新（设置页触发后切回本页执行）/ ⌘F 搜索。
   void _onShellAction(ShellAction action) {
-    if (action == ShellAction.importFolder) {
-      _pickFolder();
-    } else if (action == ShellAction.forceRescan) {
-      _viewModel.forceScan();
+    switch (action) {
+      case ShellAction.importFolder:
+        _pickFolder();
+      case ShellAction.forceRescan:
+        unawaited(_forceRescan());
+      case ShellAction.focusSearch:
+        // 动作是广播，只有当前 tab 响应。
+        if (widget.controller?.tab.value == NavigationItem.library) {
+          _focusSearch();
+        }
+      case ShellAction.newPlaylist:
+      case ShellAction.importPlaylist:
+      case ShellAction.exportPlaylist:
+      case ShellAction.openAbout:
+        break; // 属于其他页面。
     }
+  }
+
+  /// 打开搜索；已打开则聚焦并全选。
+  void _focusSearch() {
+    if (_searchActive) {
+      _searchKey.currentState?.focusAndSelectAll();
+      return;
+    }
+    setState(() => _searchActive = true);
+    // 新挂载的搜索框要等这一帧布局完才拿得到 State。
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => _searchKey.currentState?.focusAndSelectAll(),
+    );
+  }
+
+  /// 强制刷新：扫描进行中时给出提示，而不是被单飞守卫静默忽略。
+  Future<void> _forceRescan() async {
+    final started = await _viewModel.forceScan();
+    if (!mounted || started) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          _viewModel.isScanning
+              ? context.l10n.libraryScanInProgress
+              : context.l10n.settingsForceRescanNoFolders,
+        ),
+      ),
+    );
   }
 
   @override
@@ -223,7 +269,14 @@ class _LibraryPageState extends State<LibraryPage> {
     final theme = Theme.of(context);
 
     if (!_ready) {
-      return _buildLoadingState(theme);
+      // 初始化完成前也保留标题栏，内容区用列表骨架（切 tab 不会先白屏）。
+      return Column(
+        children: [
+          _buildAppBar(),
+          const Divider(height: 1),
+          const Expanded(child: SongListSkeleton()),
+        ],
+      );
     }
 
     final filtered = _filteredSongs;
@@ -286,24 +339,6 @@ class _LibraryPageState extends State<LibraryPage> {
             ),
         ],
       ],
-    );
-  }
-
-  Widget _buildLoadingState(ThemeData theme) {
-    return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(Icons.library_music, size: 64, color: theme.colorScheme.primary),
-          const SizedBox(height: 16),
-          Text(
-            context.l10n.libraryYourLibrary,
-            style: theme.textTheme.headlineSmall,
-          ),
-          const SizedBox(height: 8),
-          const CircularProgressIndicator(),
-        ],
-      ),
     );
   }
 
@@ -393,6 +428,10 @@ class _LibraryPageState extends State<LibraryPage> {
   }
 
   Widget _buildAppBar() {
+    if (!_ready) {
+      // 未就绪：只留标题，不提供搜索/排序/导入（内容区是骨架）。
+      return PageToolbar(title: context.l10n.libraryTitle);
+    }
     if (_searchActive) {
       final count = _filteredSongs.length;
       return PageToolbar(
@@ -400,6 +439,7 @@ class _LibraryPageState extends State<LibraryPage> {
         subtitle: context.l10n.librarySongMatch(count),
         actions: [
           ToolbarSearchField(
+            key: _searchKey,
             hintText: context.l10n.librarySearchSongsHint,
             onChanged: (v) => setState(() => _query = v),
             onClose: _exitSearch,
@@ -461,7 +501,10 @@ class _LibraryPageState extends State<LibraryPage> {
         valueListenable: _viewModel.scanProgressNotifier,
         builder: (context, progress, _) {
           return Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
+            padding: const EdgeInsets.symmetric(
+              horizontal: kPageInset,
+              vertical: 8,
+            ),
             child: SizedBox(
               height: 48, // 固定高度：进度刷新不改变尺寸
               child: Column(
@@ -523,7 +566,7 @@ class _LibraryPageState extends State<LibraryPage> {
     if (result == null) return const SizedBox.shrink();
     return Padding(
       // 底部比顶部多留 5pt：给扫描结果文字与下方分隔线/文件夹列表之间留白。
-      padding: const EdgeInsets.fromLTRB(24, 4, 24, 9),
+      padding: const EdgeInsets.fromLTRB(kPageInset, 4, kPageInset, 9),
       child: Row(
         children: [
           Icon(
@@ -552,7 +595,11 @@ class _LibraryPageState extends State<LibraryPage> {
         type: MaterialType.transparency,
         clipBehavior: Clip.hardEdge,
         child: ListView.builder(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+          // 文件夹卡片与下方歌曲行**共享同一条外缘**（左 kListInset / 右
+          // kListEndInset）：卡片比自己单排时窄一圈，圆角+描边一对比就露馅。
+          // 卡内文字由 ListTile 自带的 16 内缩，与歌曲行的 16 同值，两块的
+          // 内容左缘都在 32。
+          padding: const EdgeInsets.fromLTRB(kListInset, 4, kListEndInset, 4),
           shrinkWrap: true,
           itemCount: _musicFolders.length,
           itemBuilder: (context, index) {
@@ -563,31 +610,35 @@ class _LibraryPageState extends State<LibraryPage> {
               child: CardSurface(
                 child: ListTile(
                   dense: true,
+                  // 与其它行一致：左右都 16（默认的 end 24 是非对称的）。
+                  contentPadding: const EdgeInsetsDirectional.only(
+                    start: 16,
+                    end: 16,
+                  ),
                   leading: const Icon(Icons.folder),
                   title: Text(
                     folder,
                     style: theme.textTheme.bodySmall,
                     overflow: TextOverflow.ellipsis,
                   ),
-                  // 整个 trailing（刷新 + 移除）整体向左平移 1.5pt。
-                  trailing: Transform.translate(
-                    offset: const Offset(-1.5, 0),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (!_viewModel.isScanning)
-                          IconButton(
-                            icon: const Icon(Icons.refresh, size: 18),
-                            tooltip: context.l10n.libraryRescanFolder,
-                            onPressed: () => _viewModel.rescanFolder(folder),
-                          ),
+                  // 两个 IconButton 都是 40×40（M3 minimumSize）、图标居中，
+                  // 行尾内边距与歌曲行相同（16）→ 与 SongTile 的「更多」按钮
+                  // 中心对齐。曾经整体左移 1.5pt 补偿，反而导致两者差 1.5px。
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (!_viewModel.isScanning)
                         IconButton(
-                          icon: const Icon(Icons.delete_outline, size: 18),
-                          tooltip: context.l10n.libraryRemoveFolder,
-                          onPressed: () => _removeFolder(folder),
+                          icon: const Icon(Icons.refresh, size: 18),
+                          tooltip: context.l10n.libraryRescanFolder,
+                          onPressed: () => _viewModel.rescanFolder(folder),
                         ),
-                      ],
-                    ),
+                      IconButton(
+                        icon: const Icon(Icons.delete_outline, size: 18),
+                        tooltip: context.l10n.libraryRemoveFolder,
+                        onPressed: () => _removeFolder(folder),
+                      ),
+                    ],
                   ),
                 ),
               ),
@@ -606,37 +657,53 @@ class _LibraryPageState extends State<LibraryPage> {
   }
 
   Widget _buildSongList(ThemeData theme, List<Song> songs) {
+    // 行高唯一出处：列表 itemExtent 与行组件必须读同一个 density。
+    // 局部订阅而不是等页面级重建：Shell 的保活页可以是 const widget，
+    // 上层重建会被 identical-widget 短路（见 ListDensityBuilder 注释）。
     return Expanded(
-      child: IndexScrollbar(
-        controller: _songScrollController,
-        itemCount: songs.length,
-        itemExtent: 72,
-        letterOfIndex: (i) => _letterForSong(songs[i]),
-        child: Material(
-          type: MaterialType.transparency,
-          clipBehavior: Clip.hardEdge,
-          child: ListView.builder(
-            controller: _songScrollController,
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-            itemExtent: 72,
-            itemCount: songs.length,
-            itemBuilder: (context, index) {
-              final song = songs[index];
-              final isCurrentSong = song.id == _viewModel.currentSong?.id;
-              return SongTile(
-                song: song,
-                isCurrentSong: isCurrentSong,
-                isPlaying: isCurrentSong && _viewModel.isPlaying,
-                onTap: () => _viewModel.playSongsFromList(songs, index),
-                menuBuilder: (song) => songMenuItems(context.l10n, song),
-                onMenuSelected: (song, value) async {
-                  await handleSongMenuAction(context, song, value);
-                  // 菜单动作（下一首播放/加入队列/加入播放列表/喜欢）都不改变本
-                  // 列表内容，无需整表重查（原先每次动作都跑一次全量查询）。
-                },
-              );
-            },
-          ),
+      child: ListDensityBuilder(
+        builder: (context, density) =>
+            _buildSongListView(songs: songs, density: density),
+      ),
+    );
+  }
+
+  Widget _buildSongListView({
+    required List<Song> songs,
+    required ListDensity density,
+  }) {
+    return IndexScrollbar(
+      controller: _songScrollController,
+      itemCount: songs.length,
+      itemExtent: density.rowHeight,
+      letterOfIndex: (i) => _letterForSong(songs[i]),
+      child: Material(
+        type: MaterialType.transparency,
+        clipBehavior: Clip.hardEdge,
+        child: ListView.builder(
+          controller: _songScrollController,
+          // 左侧：容器 16 + 行内 16 = 内容左缘 32（比标题、网格再内缩一圈）。
+          // 右侧 14：给 IndexScrollbar（命中区 14）让出通道，滑块不压高亮带。
+          padding: const EdgeInsets.fromLTRB(kListInset, 4, kListEndInset, 16),
+          itemExtent: density.rowHeight,
+          itemCount: songs.length,
+          itemBuilder: (context, index) {
+            final song = songs[index];
+            final isCurrentSong = song.id == _viewModel.currentSong?.id;
+            return SongTile(
+              song: song,
+              density: density,
+              isCurrentSong: isCurrentSong,
+              isPlaying: isCurrentSong && _viewModel.isPlaying,
+              onTap: () => _viewModel.playSongsFromList(songs, index),
+              menuBuilder: (song) => songMenuItems(context.l10n, song),
+              onMenuSelected: (song, value) async {
+                await handleSongMenuAction(context, song, value);
+                // 菜单动作（下一首播放/加入队列/加入播放列表/喜欢）都不改变本
+                // 列表内容，无需整表重查（原先每次动作都跑一次全量查询）。
+              },
+            );
+          },
         ),
       ),
     );

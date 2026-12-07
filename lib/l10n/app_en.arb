@@ -341,7 +341,7 @@
   "@settingsAccentTitle": {
     "description": "Settings row title."
   },
-  "settingsAccentSubtitle": "Pick an accent color or follow the system",
+  "settingsAccentSubtitle": "Pick the interface accent color",
   "@settingsAccentSubtitle": {
     "description": "Settings row subtitle."
   },
@@ -368,6 +368,34 @@
   "settingsNowPlayingFillSubtitle": "The bar background fills left to right while playing",
   "@settingsNowPlayingFillSubtitle": {
     "description": "Settings row subtitle."
+  },
+  "settingsListDensityTitle": "List density",
+  "@settingsListDensityTitle": {
+    "description": "Settings row title (Appearance section)."
+  },
+  "settingsListDensitySubtitle": "Row height for song and artist lists",
+  "@settingsListDensitySubtitle": {
+    "description": "Settings row subtitle; names the lists the setting applies to."
+  },
+  "settingsGridSizeTitle": "Grid size",
+  "@settingsGridSizeTitle": {
+    "description": "Settings row title (Appearance section); the cover grid on the album and playlist pages."
+  },
+  "settingsGridSizeSubtitle": "Cover grid on the album and playlist pages",
+  "@settingsGridSizeSubtitle": {
+    "description": "Settings row subtitle; names the pages the cover grid size applies to."
+  },
+  "gridSizeSmall": "Small",
+  "gridSizeMedium": "Medium",
+  "gridSizeLarge": "Large",
+  "gridSizeExtraLarge": "Extra large",
+  "listDensityComfortable": "Comfortable",
+  "@listDensityComfortable": {
+    "description": "List density option: two-line rows."
+  },
+  "listDensityCompact": "Compact",
+  "@listDensityCompact": {
+    "description": "List density option: single-line rows."
   },
   "settingsLogsTitle": "Logs",
   "@settingsLogsTitle": {
@@ -900,6 +928,10 @@
       }
     }
   },
+  "libraryScanInProgress": "A scan is already running, please wait",
+  "@libraryScanInProgress": {
+    "description": "SnackBar shown when a scan request (e.g. force rescan from settings) is dropped because another scan is running."
+  },
   "commonSave": "Save",
   "@commonSave": {
     "description": "Generic save action."
@@ -1326,9 +1358,13 @@
   "@playerQueueTab": {
     "description": "Now-playing tab: playback queue."
   },
-  "playerPickSongToStart": "Pick a song to start playing",
+  "playerPickSongToStart": "Press play to start from your library",
   "@playerPickSongToStart": {
-    "description": "Empty now-playing page hint."
+    "description": "Empty now-playing page hint: the play button starts playback from the library."
+  },
+  "playerPlayRandomLibrary": "Play random from library",
+  "@playerPlayRandomLibrary": {
+    "description": "Player: empty-queue play button tooltip and CTA that starts playback with the whole library at a random position."
   },
   "lyricsTitle": "Lyrics",
   "@lyricsTitle": {
