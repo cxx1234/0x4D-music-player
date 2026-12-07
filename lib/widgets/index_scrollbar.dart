@@ -6,9 +6,13 @@ import 'package:flutter/material.dart';
 /// 拖动式索引滚动条：接管列表右侧滚动条。
 ///
 /// 平时是**普通滑块**（overlay 显示：滚动时出现、鼠标悬停时出现，静止后
-/// 隐藏）；支持**拖动滑块**与**点击轨道**跳转滚动；拖动时若
-/// [letterOfIndex] 返回非空，则在滑块左侧弹出当前索引字母气泡
-/// （A-Z / 五十音行 / #），松手后淡出。
+/// 隐藏）。三种手势各管一件事：
+/// - **单击轨道空白**（滑块上方 / 下方）：翻一屏，参数与框架 `RawScrollbar` 一致
+///   （0.8 × 视口、100ms `easeInOut`）。点滑块本身不翻页。
+/// - **按住拖动**（轨道任意位置）：绝对值跳转 —— 这是索引条的本职；按下时若不在
+///   滑块上，先把滑块"中心对准点击处"再继续相对拖动。
+/// - 拖动时若 [letterOfIndex] 返回非空，则在滑块左侧弹出当前索引字母气泡
+///   （A-Z / 五十音行 / #），松手后淡出。
 ///
 /// 用法：列表（ListView/GridView）须同时设置 `controller: widget.controller`、
 /// `itemExtent` 与 `scrollBehavior: const ScrollBehavior(scrollbars: false)`
@@ -47,7 +51,7 @@ class _IndexScrollbarState extends State<IndexScrollbar> {
   /// 轨道命中区宽度（含 thumb 与两侧空隙）。落在列表右 padding 内，
   /// 不遮挡行内交互（如行尾菜单）。
   static const double _hitWidth = 14.0;
-  static const double _thumbWidth = 6.0;
+  static const double _thumbWidth = 8.0;
   static const double _thumbWidthHover = 10.0;
   static const double _bubbleGap = 10.0;
   static const double _bubbleSize = 64.0;
@@ -64,6 +68,15 @@ class _IndexScrollbarState extends State<IndexScrollbar> {
 
   /// 拖拽结束后气泡卸载延迟（先淡出再卸载）。
   static const Duration _bubbleHideDelay = Duration(milliseconds: 350);
+
+  /// 单击轨道空白处翻页的距离（视口高度的比例）与时长。
+  ///
+  /// 与框架 `RawScrollbar.handleTrackTapDown` 完全一致：增量取
+  /// `0.8 × viewportDimension`（即 `ScrollAction` 的 page 步长），
+  /// `position.moveTo(..., 100ms, easeInOut)`。两边对齐，用户从其它页的
+  /// 框架滚动条切到本组件不会觉得换了一套手感。
+  static const double _pageViewportFraction = 0.8;
+  static const Duration _pageDuration = Duration(milliseconds: 100);
 
   bool _visible = false;
   bool _hovering = false;
@@ -176,11 +189,14 @@ class _IndexScrollbarState extends State<IndexScrollbar> {
       // 按下在滑块内：保持当前滚动位置作为拖拽锚点。
       _dragStartOffset = position.pixels;
     } else {
-      // 按下在轨道空白处：先跳到对应比例位置，再以此为锚点继续拖。
-      final target = (localY / _trackHeight * position.maxScrollExtent).clamp(
-        0.0,
-        position.maxScrollExtent,
-      );
+      // 按下在轨道空白处：先按「滑块中心落在点击处」跳到对应位置，再以此为锚点
+      // 继续拖。可移动区间是 `trackHeight - thumbHeight`，不是整条轨道 ——
+      // 用 `localY / trackHeight` 算，点到底部才恰好对、点中间会偏。
+      final travel = _trackHeight - thumbHeight;
+      final target = travel <= 0
+          ? 0.0
+          : ((localY - thumbHeight / 2) / travel).clamp(0.0, 1.0) *
+                position.maxScrollExtent;
       _dragStartOffset = target;
       position.jumpTo(target);
     }
@@ -212,6 +228,27 @@ class _IndexScrollbarState extends State<IndexScrollbar> {
   void _onDragEnd(DragEndDetails details) => _endDrag();
 
   void _onDragCancel() => _endDrag();
+
+  /// 单击轨道空白处翻页（点滑块本身不翻页，与框架一致）。
+  ///
+  /// 用 `onTapUp` 而不是 `onTapDown`：tap 与 vertical drag 在同一个 arena 里
+  /// 互斥 —— 只有"按下即抬起、没有移动"才会走到这里，"按住拖"仍归 [_onDragStart]。
+  /// 若改用 `onTapDown`，每次开始拖动都会先翻一屏再跳，两个动作叠在一起。
+  void _onTapUp(TapUpDetails details) {
+    if (!widget.controller.hasClients) return;
+    final position = widget.controller.position;
+    final thumbHeight = _thumbHeight();
+    final thumbTop = _thumbTop(thumbHeight);
+    final localY = details.localPosition.dy;
+    if (localY >= thumbTop && localY <= thumbTop + thumbHeight) return;
+
+    final delta = position.viewportDimension * _pageViewportFraction;
+    final target = (position.pixels + (localY > thumbTop ? delta : -delta))
+        .clamp(position.minScrollExtent, position.maxScrollExtent);
+    if (target == position.pixels) return;
+    position.moveTo(target, duration: _pageDuration, curve: Curves.easeInOut);
+    _showThumb(scheduleHide: true);
+  }
 
   void _endDrag() {
     _dragging = false;
@@ -299,6 +336,7 @@ class _IndexScrollbarState extends State<IndexScrollbar> {
         onExit: _onHoverExit,
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
+          onTapUp: _onTapUp,
           onVerticalDragStart: _onDragStart,
           onVerticalDragUpdate: _onDragUpdate,
           onVerticalDragEnd: _onDragEnd,

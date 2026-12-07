@@ -7,20 +7,21 @@ void main() {
   Widget wrap({
     required int itemCount,
     String? Function(int index)? letterOfIndex,
+    ScrollController? controller,
   }) {
-    final controller = ScrollController();
+    final scroll = controller ?? ScrollController();
     return MaterialApp(
       home: Scaffold(
         body: SizedBox(
           width: 400,
           height: 600,
           child: IndexScrollbar(
-            controller: controller,
+            controller: scroll,
             itemCount: itemCount,
             itemExtent: 72,
             letterOfIndex: letterOfIndex ?? (index) => 'A',
             child: ListView.builder(
-              controller: controller,
+              controller: scroll,
               itemExtent: 72,
               itemCount: itemCount,
               itemBuilder: (_, index) =>
@@ -134,5 +135,97 @@ void main() {
     expect(tester.getSize(thumbFinder).width, before, reason: '移出后滑块应恢复原宽');
 
     await tester.pump(const Duration(seconds: 2));
+  });
+
+  // ─── 单击轨道翻页 ───────────────────────────────────────
+  //
+  // 框架的 `RawScrollbar` 在轨道空白处单击会翻一屏；本组件接管滚动条后一度把这个
+  // 行为丢了（只剩拖动）。下面测的是"单击在空白处翻、在滑块上不翻"这条契约，
+  // 不锁死具体倍数 —— 那是和框架对齐的设计值。
+  group('单击轨道', () {
+    /// 视口高 600、行高 72、100 行 → 可滚动 6600，滑块贴顶时高约 100。
+    const viewport = 600.0;
+
+    testWidgets('在滑块下方单击：向下翻约一屏', (tester) async {
+      final controller = ScrollController();
+      await tester.pumpWidget(wrap(itemCount: 100, controller: controller));
+      await makeTrackVisible(tester);
+
+      await tester.tapAt(const Offset(trackX, 400));
+      await tester.pumpAndSettle();
+
+      final moved = controller.position.pixels;
+      expect(moved, greaterThan(viewport * 0.5), reason: '应前进约一屏，而不是原地');
+      expect(moved, lessThan(viewport), reason: '翻页是"一屏左右"，不是跳到点击处（那是拖动）');
+
+      await tester.pump(const Duration(seconds: 2));
+    });
+
+    testWidgets('在滑块上方单击：向上翻约一屏', (tester) async {
+      final controller = ScrollController();
+      await tester.pumpWidget(wrap(itemCount: 100, controller: controller));
+      await makeTrackVisible(tester);
+
+      controller.jumpTo(3000);
+      await tester.pumpAndSettle();
+
+      await tester.tapAt(const Offset(trackX, 100));
+      await tester.pumpAndSettle();
+
+      final moved = 3000 - controller.position.pixels;
+      expect(moved, greaterThan(viewport * 0.5), reason: '应回退约一屏');
+
+      await tester.pump(const Duration(seconds: 2));
+    });
+
+    testWidgets('单击滑块本身不翻页', (tester) async {
+      final controller = ScrollController();
+      await tester.pumpWidget(wrap(itemCount: 100, controller: controller));
+      await makeTrackVisible(tester);
+      // 回到顶部：滑块贴顶、高约一屏的 1/6，点在它中间。
+      controller.jumpTo(0);
+      await tester.pump();
+
+      await tester.tapAt(const Offset(trackX, 40));
+      await tester.pumpAndSettle();
+
+      expect(controller.position.pixels, 0, reason: '点滑块是"抓取"，不该翻页');
+
+      await tester.pump(const Duration(seconds: 2));
+    });
+
+    testWidgets('到底部继续单击不再移动', (tester) async {
+      final controller = ScrollController();
+      await tester.pumpWidget(wrap(itemCount: 100, controller: controller));
+      await makeTrackVisible(tester);
+
+      controller.jumpTo(controller.position.maxScrollExtent);
+      await tester.pumpAndSettle();
+
+      await tester.tapAt(const Offset(trackX, 550));
+      await tester.pumpAndSettle();
+
+      expect(
+        controller.position.pixels,
+        controller.position.maxScrollExtent,
+        reason: '已在底部，翻页应被 clamp 住',
+      );
+
+      await tester.pump(const Duration(seconds: 2));
+    });
+
+    testWidgets('按住拖动仍跳到手指位置（翻页不会抢先触发）', (tester) async {
+      final controller = ScrollController();
+      await tester.pumpWidget(wrap(itemCount: 100, controller: controller));
+      await makeTrackVisible(tester);
+
+      await tester.dragFrom(const Offset(trackX, 200), const Offset(0, 250));
+      await tester.pumpAndSettle();
+
+      // 拖到轨道中部偏下：位置应是"中段"这一量级，而不是一屏。
+      expect(controller.position.pixels, greaterThan(viewport * 2));
+
+      await tester.pump(const Duration(seconds: 2));
+    });
   });
 }

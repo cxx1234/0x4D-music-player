@@ -43,6 +43,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   reads sharper on the larger artwork.
 
 ### Fixed
+- Clicking the scrollbar track pages again. `IndexScrollbar` replaces the
+  framework scrollbar, and with the drag-only gesture set a plain click did
+  nothing at all — the "jump to the track position" branch only ran once a drag
+  was recognized, so the class doc promised a click behaviour that did not
+  exist. A clean click on the empty track now scrolls by 0.8 viewports in
+  100ms `easeInOut`, exactly what `RawScrollbar` and `ScrollAction` do; clicking
+  the thumb itself still does nothing but grab it, and press-and-drag keeps
+  jumping to the touched position. It is wired to `onTapUp` rather than
+  `onTapDown` so the two gestures stay mutually exclusive in the arena — with
+  `onTapDown`, every drag would also page first.
+- The drag-to-position mapping used the whole track height, but the thumb can
+  only travel `trackHeight - thumbHeight`. That was exact at the very bottom and
+  drifted everywhere else, most visibly on short tracks; the thumb's centre is
+  now placed under the pointer.
 - The "Delete playlist" confirm dialog's danger button no longer draws its label
   in the theme color. It overrode only `backgroundColor: error`, while
   `FilledButton` keeps its default `onPrimary` foreground, so the text did not

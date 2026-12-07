@@ -456,6 +456,18 @@
   M3 的 token（`list-item.container.shape`）本身是方角，这里是为了跟卡片观感一致而
   刻意偏离；要调整只改 `highlightRadius`，别在页面里各写一个。
 - 行尾间距：播放态图标 → 时长文本 `right: 12`（原 8，读起来像一体），时长 → 更多菜单 `6`。
+- **索引滚动条的手势分工**（2026-12-07）：`IndexScrollbar` 接管右侧滚动条后，三种手势
+  各管一件事 —— **单击轨道空白 = 翻一屏**（`0.8 × viewportDimension`、100ms
+  `easeInOut`，与框架 `RawScrollbar.handleTrackTapDown` / `ScrollAction` 的 page 步长
+  逐项对齐）、**单击滑块 = 不翻页**（只抓取）、**按住拖 = 绝对值跳转**（索引条的本职；
+  按在空白处时先把滑块中心对准点击处，映射用 `trackHeight − thumbHeight` 而不是整条
+  轨道）。
+  ⚠️ 单击必须挂 `onTapUp` 而不是 `onTapDown`：tap 与 vertical drag 在同一 arena 里互斥，
+  `onTapDown` 会在每次拖动开始时先翻一屏、再跳一次。⚠️ 本组件替换掉框架滚动条后，
+  框架的轨道翻页也一起没了 —— 这是 2026-12-07 才补回来的（此前只有拖动，单击完全
+  无反应），改这块别再把 `onTapUp` 删掉。
+  回归测试：`test/index_scrollbar_test.dart`「单击轨道」组（5 例：上翻 / 下翻 / 点滑块
+  不翻 / 到底 clamp / 拖动不被翻页抢先）。
 - 回归测试：`test/song_tile_current_state_test.dart`（7 例，覆盖上述契约与两种 leading）。
 
 ## 7. 外部播放操作的反馈（HUD / 控件脉冲，2026-09-18）
