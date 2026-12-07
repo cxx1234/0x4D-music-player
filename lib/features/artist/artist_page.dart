@@ -238,7 +238,7 @@ class _ArtistsPageState extends State<ArtistsPage> {
                   if (density.isCompact) ...[
                     Text(
                       statsText,
-                      style: density.subtitleStyle(Theme.of(context)),
+                      style: ListDensity.subtitleStyle(Theme.of(context)),
                     ),
                     const SizedBox(width: 8),
                   ],
@@ -949,7 +949,7 @@ class _ArtistAlbumCard extends StatelessWidget {
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           // 与网格卡片（CoverCard 的 bodyMedium）同一档；
-                          // 比歌曲行标题（15）小一级，不再出现"卡片比行还小"。
+                          // 比歌曲行标题（`titleMedium` 16）小一级，不再出现"卡片比行还小"。
                           style: theme.textTheme.bodyMedium?.copyWith(
                             fontWeight: FontWeight.w500,
                           ),

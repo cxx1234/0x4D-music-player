@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:txvziwm/core/constants/layout.dart';
+import 'package:txvziwm/core/constants/list_density.dart';
 import 'package:txvziwm/core/utils/grid_layout.dart';
 import 'package:txvziwm/widgets/cover_card.dart';
 import 'package:txvziwm/widgets/skeletons.dart';
@@ -41,6 +42,7 @@ void main() {
 
     final list = tester.widget<ListView>(find.byType(ListView));
     expect(list.physics, isA<NeverScrollableScrollPhysics>());
-    expect(list.itemExtent, 72); // 初始化前回落「舒适」档行高
+    // 初始化前回落「舒适」档：骨架行高必须等于真实列表的默认行高，否则会跳。
+    expect(list.itemExtent, ListDensity.comfortable.rowHeight);
   });
 }

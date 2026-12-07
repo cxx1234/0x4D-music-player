@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 
-/// 设置行副标题样式：比 `bodySmall` 再小一档、偏灰（与 `SongTile` 副标题一致）。
-TextStyle optionRowSubtitleStyle(ThemeData theme) => theme.textTheme.bodySmall!
-    .copyWith(fontSize: 11, color: theme.colorScheme.onSurfaceVariant);
+import '../../../core/constants/list_density.dart';
+
+/// 设置行副标题样式：直接取 `ListDensity.subtitleStyle`（`bodySmall` 12 +
+/// `onSurfaceVariant`）—— 与歌曲行 / 歌手行是同一个出处，别在这里手改字号。
+TextStyle optionRowSubtitleStyle(ThemeData theme) =>
+    ListDensity.subtitleStyle(theme);
 
 /// 设置行的「标题 + 副标题」文本块（两行整体垂直居中）。
 ///
@@ -25,7 +28,7 @@ class OptionRowText extends StatelessWidget {
           title,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: theme.textTheme.titleMedium,
+          style: ListDensity.titleStyle(theme),
         ),
         Text(
           subtitle,

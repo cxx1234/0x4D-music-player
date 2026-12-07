@@ -33,10 +33,10 @@ class SongTile extends StatefulWidget {
 
   final Song song;
 
-  /// 显示密度：默认舒适档（两行、72 高）。
+  /// 显示密度：默认舒适档（两行、64 高）。
   ///
   /// 紧凑档行高 48、封面 32，标题与副标题合并成一行「标题 · 歌手」。
-  /// 队列 / 播放页不传，保持舒适档（`_kQueueTileExtent` 的偏移计算依赖 72）。
+  /// 队列传 [ListDensity.queue]（= 紧凑档），播放页不传（舒适档）。
   final ListDensity density;
 
   /// 是否为当前播放歌曲：决定整行高亮（底色 + 主色标题/副标题/时长 + 行首指示）。
@@ -186,6 +186,7 @@ class _SongTileState extends State<SongTile> {
     final leading = widget.leading;
     final leadingText = widget.leadingText;
     final isCurrentSong = widget.isCurrentSong;
+    final numberStyle = ListDensity.metaStyle(theme);
     final isPlaying = widget.isPlaying;
     final song = widget.song;
     // 局部别名可被提升类型，所以这里不用 `!`。
@@ -203,13 +204,9 @@ class _SongTileState extends State<SongTile> {
             leadingText,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: widget.density
-                .subtitleStyle(theme)
-                .copyWith(
-                  color: isCurrentSong
-                      ? primaryColor
-                      : theme.colorScheme.onSurfaceVariant,
-                ),
+            style: numberStyle.copyWith(
+              color: isCurrentSong ? primaryColor : null,
+            ),
           ),
         ),
       );
@@ -277,9 +274,9 @@ class _SongTileState extends State<SongTile> {
     Color primaryColor,
   ) {
     final highlight = widget.isCurrentSong ? primaryColor : null;
-    final tailStyle = widget.density
-        .subtitleStyle(theme)
-        .copyWith(color: highlight ?? theme.colorScheme.onSurfaceVariant);
+    final tailStyle = ListDensity.subtitleStyle(
+      theme,
+    ).copyWith(color: highlight ?? theme.colorScheme.onSurfaceVariant);
     return Text.rich(
       TextSpan(
         text: widget.song.title,
@@ -321,9 +318,10 @@ class _SongTileState extends State<SongTile> {
     final hasMenu = menuBuilder != null;
     // 与渲染共用同一份解析：收窄/空值回落都在 _subtitleParts 里完成。
     final subtitleParts = _subtitleParts();
-    // 标题样式由 ListTile.titleTextStyle 统一给（见 density.titleStyle），
+    // 标题样式由 ListTile.titleTextStyle 统一给（见 ListDensity.titleStyle），
     // 副标题在 title 里，需要显式换成一档小字、偏灰。
-    final subtitleStyle = widget.density.subtitleStyle(theme);
+    final subtitleStyle = ListDensity.subtitleStyle(theme);
+    final durationStyle = ListDensity.metaStyle(theme);
 
     final row = ListTile(
       selected: isCurrentSong,
@@ -350,8 +348,8 @@ class _SongTileState extends State<SongTile> {
       // 同时 `horizontalTitleGap` 也要被缩掉 `2 × density.horizontal`
       // （16 → 12）。两处都不是我们想要的，所以在这里显式拉平。
       visualDensity: VisualDensity.standard,
-      // 标题排版（15 / w500 / 字距 0 / 行高 1.25）：紧凑档的 Text.rich 也继承它。
-      titleTextStyle: widget.density.titleStyle(theme),
+      // 标题排版见 `ListDensity.titleStyle`（`titleMedium`）：紧凑档的 Text.rich 也继承它。
+      titleTextStyle: ListDensity.titleStyle(theme),
       // 必须显式给行高：SongTile 把副标题放进 title 里，对 ListTile 而言永远是
       // 「单行」模式，它会按默认高 56 算 titleY/leadingY 再居中；若与外层
       // `itemExtent` 不一致，多出的差值全落在底部 → 内容整体偏移。
@@ -375,6 +373,8 @@ class _SongTileState extends State<SongTile> {
                     fontWeight: isCurrentSong ? FontWeight.bold : null,
                   ),
                 ),
+                // 两行之间的间距由字号自带的半行距给出（1.5 / 1.33），
+                // 不再另塞 SizedBox。
                 if (subtitleParts.isNotEmpty)
                   _buildSubtitle(subtitleParts, subtitleStyle, primaryColor),
               ],
@@ -396,10 +396,9 @@ class _SongTileState extends State<SongTile> {
           if (durationStr != null)
             Text(
               durationStr,
-              style: subtitleStyle.copyWith(
-                color: isCurrentSong
-                    ? primaryColor
-                    : theme.colorScheme.onSurfaceVariant,
+              // 时长属于行尾附属文字，走 `ListDensity.metaStyle`（`labelSmall`）。
+              style: durationStyle.copyWith(
+                color: isCurrentSong ? primaryColor : null,
               ),
             ),
           if (hasMenu) ...[

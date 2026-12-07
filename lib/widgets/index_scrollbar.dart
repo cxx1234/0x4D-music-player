@@ -20,7 +20,7 @@ class IndexScrollbar extends StatefulWidget {
     required this.itemCount,
     required this.letterOfIndex,
     required this.child,
-    this.itemExtent = 72.0,
+    this.itemExtent = 64.0,
   });
 
   /// 列表滚动控制器（须同时传给列表的 `controller`）。

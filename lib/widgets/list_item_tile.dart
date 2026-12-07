@@ -55,7 +55,7 @@ class ListItemTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final subtitleStyle = density.subtitleStyle(theme);
+    final subtitleStyle = ListDensity.subtitleStyle(theme);
     final row = ListTile(
       // 与 SongTile 一致：行首 / 行尾都是 16。
       contentPadding: EdgeInsetsDirectional.only(
@@ -75,7 +75,7 @@ class ListItemTile extends StatelessWidget {
       // 与 SongTile 同理：默认的 compact 密度会把行首块钳到 48 并缩掉间距。
       visualDensity: VisualDensity.standard,
       // 与 SongTile 共用同一套列表排版。
-      titleTextStyle: density.titleStyle(theme),
+      titleTextStyle: ListDensity.titleStyle(theme),
       leading: leading,
       // 紧凑档单行「标题 · 副标题」，理由见 SongTile._buildCompactTitle。
       title: density.isCompact

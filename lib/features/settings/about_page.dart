@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../core/constants/list_density.dart';
 import '../../core/services/service_locator.dart';
 import '../../l10n/l10n.dart';
 import '../../widgets/detail_top_bar.dart';
@@ -20,9 +21,8 @@ class AboutPage extends StatelessWidget {
     ).showSnackBar(SnackBar(content: Text(context.l10n.aboutLinkCopied)));
   }
 
-  /// 选项副标题样式：比 bodySmall 再小一档、偏灰（与设置页/SongTile 一致）。
-  TextStyle _subtitleStyle(ThemeData theme) => theme.textTheme.bodySmall!
-      .copyWith(fontSize: 11, color: theme.colorScheme.onSurfaceVariant);
+  /// 选项副标题样式：与设置页 / 歌曲行同源（见 [ListDensity.subtitleStyle]）。
+  TextStyle _subtitleStyle(ThemeData theme) => ListDensity.subtitleStyle(theme);
 
   /// 选项行的标题+副标题组合块（两行整体垂直居中，与设置页一致）。
   Widget _buildOptionText(ThemeData theme, String title, String subtitle) {
@@ -30,7 +30,7 @@ class AboutPage extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(title, style: theme.textTheme.titleMedium),
+        Text(title, style: ListDensity.titleStyle(theme)),
         Text(
           subtitle,
           maxLines: 1,

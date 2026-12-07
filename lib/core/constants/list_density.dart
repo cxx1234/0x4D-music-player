@@ -6,13 +6,17 @@ import 'package:flutter/material.dart';
 /// 列表的 `itemExtent`、`IndexScrollbar.itemExtent`。三处必须读**同一个值**，
 /// 否则内容会整体偏移（历史上就是 `minTileHeight: 72` 与 `itemExtent: 56` 对齐
 /// 出来的 8px 偏上）。所以这里定义唯一出处，任何地方都不要各写一个数。
+///
+/// 排版（[titleStyle] / [subtitleStyle] / [metaStyle]）也是唯一出处，但**与密度无关**：
+/// 两档共用同一套 M3 字号，所以是静态方法，设置行等非列表组件也直接取用。
 enum ListDensity {
-  /// 标题 + 副标题两行，行高 72（历史默认值）。
+  /// 标题 + 副标题两行，行高 64（= Flutter `ListTile` 的**两行 dense** 档）。
   ///
-  /// `8 + 56 + 8 = 72`：M3 的 list spec 里，两行项的行首图片是 56×56、上下各留 8；
-  /// 紧凑档 `8 + 32 + 8 = 48` 也是同一套节奏。改行高时 leading 要跟着
-  /// `rowHeight − 16` 走，别让留白比 8 更大。
-  comfortable(rowHeight: 72, coverSize: 56, verticalPadding: 16),
+  /// `8 + 48 + 8 = 64`：M3 的 list spec 那套是 `8 + 56 + 8 = 72`，实机在桌面上
+  /// 明显偏大（56 的正方形封面 + 两行字，行高是 macOS 音乐 App 曲目行的两倍多）。
+  /// 收到 dense 档后封面 48、上下留 8，节奏不变、体积小一圈。
+  /// 紧凑档 `8 + 32 + 8 = 48` 仍是同一套节奏。
+  comfortable(rowHeight: 64, coverSize: 48, verticalPadding: 8),
 
   /// 单行「标题 · 歌手/专辑」，行高 48。
   compact(rowHeight: 48, coverSize: 32, verticalPadding: 4);
@@ -29,7 +33,10 @@ enum ListDensity {
   /// 行首封面 / 头像边长。
   final double coverSize;
 
-  /// `ListTile.minVerticalPadding`。
+  /// `ListTile.minVerticalPadding`：**行高的下界**。`SongTile` 把副标题塞进
+  /// `title` 里，对 `ListTile` 而言是单行模式，行高取
+  /// `max(rowHeight, 文本块高 + 2 × verticalPadding)`。舒适档给 8：M3 两行文本块
+  /// 44（24 + 20）+ 16 = 60，仍低于 64；给 16 的话 44 + 32 = 76，行会被撑高。
   final double verticalPadding;
 
   bool get isCompact => this == ListDensity.compact;
@@ -60,11 +67,12 @@ enum ListDensity {
   /// 40 只剩 4，头像会顶满整行）。
   double get avatarSize => isCompact ? 32 : 40;
 
-  /// 封面圆角：按封面的 14% 等比缩放（56 → 7.8，32 → 4.5）。
+  /// 封面圆角：按封面的 9% 等比缩放（56 → 5.0，32 → 2.9）。
   ///
   /// 不能写死：半径固定 6 时，封面从 44 长到 56，圆角的相对大小从 13.6% 掉到
-  /// 10.7%，大封面看着就成了方角。14% 正好复现以前 44 配 6 的比例。
-  double get coverRadius => coverSize * 0.14;
+  /// 10.7%，大封面看着就成了方角。44 配 6 相当于 13.6%，此后逐轮收到 12%、
+  /// **9%**（大封面上更利落）。
+  double get coverRadius => coverSize * 0.09;
 
   /// `ListTile.horizontalTitleGap`：**标题两侧**共用这一个值（Flutter 的实现是
   /// `titleStart = leading 宽 + gap`、`trailing 前也留 gap`），所以恒为 16。
@@ -72,26 +80,36 @@ enum ListDensity {
   /// 想只加左侧间距**不能改它** —— 改了右边（标题 → 时长/菜单）也会跟着变宽。
   static const double horizontalTitleGap = 16;
 
-  /// 列表标题排版：15 / w500 / 字距 0 / 行高 1.25（行盒 18.75）。
+  /// 列表标题：M3 `titleMedium`（16 / **w500** / 字距 +0.15 / 行高 1.5）+ `onSurface`。
   ///
-  /// M3 的 `bodyLarge` 是 16 / w400 / 字距 +0.5 / 行高 1.5（`englishLike2021`，
-  /// 24 的行盒）—— 那是阅读型正文的参数。列表是密集数据：两行文本块一度有 40，
-  /// 在 72 的行里比封面还高，看着又空又散。收字号、加半级重、去掉正字距、压行高
-  /// 之后文本块约 34，`封面 : 文本块` 从 1.1 提到 1.65，封面才成为行的主导元素。
-  TextStyle titleStyle(ThemeData theme) =>
-      (theme.textTheme.bodyLarge ?? const TextStyle()).copyWith(
-        fontSize: 15,
-        fontWeight: FontWeight.w500,
-        letterSpacing: 0,
-        height: 1.25,
+  /// ⚠️ 刻意偏离 M3 的 list 角色（`ListTile` 默认用 `bodyLarge`，w400）：16/400 的标题
+  /// 配 12 的副标题时层级只靠字号，桌面 1x 上偏弱；`titleMedium` 多出来的 w500 让标题
+  /// 先立住，副标题再小一号，两档一眼就分得开。设置页用的是同一对（`OptionRowText`）。
+  /// 紧凑档的「标题 · 副标题」单行也共用这一档。
+  static TextStyle titleStyle(ThemeData theme) =>
+      (theme.textTheme.titleMedium ?? const TextStyle()).copyWith(
+        color: theme.colorScheme.onSurface,
       );
 
-  /// 列表副标题排版：12.5 / 字距 0 / 行高 1.2（行盒 15），颜色走 onSurfaceVariant。
-  TextStyle subtitleStyle(ThemeData theme) =>
+  /// 列表副标题：M3 `bodySmall`（12 / w400 / 字距 +0.4 / 行高 1.33），
+  /// 颜色 `onSurfaceVariant`。
+  ///
+  /// ⚠️ 同样偏离 M3：`ListTile` 的 M3 默认副标题是 `bodyMedium`（14），但 body 阶梯
+  /// 只隔 2pt、同为 w400，1x 桌面上 16/14 看起来是一个字号（此前实测就是这个观感）。
+  /// 降到 `bodySmall` 后 16 : 12 = 1.33，才是桌面列表该有的两档差。
+  static TextStyle subtitleStyle(ThemeData theme) =>
       (theme.textTheme.bodySmall ?? const TextStyle()).copyWith(
-        fontSize: 12.5,
-        letterSpacing: 0,
-        height: 1.2,
+        color: theme.colorScheme.onSurfaceVariant,
+      );
+
+  /// 行首序号 / 行尾时长等附属文字：M3 `labelSmall`（11 / w500 / 字距 +0.5 /
+  /// 行高 1.45）+ `onSurfaceVariant`，即 `ListTile` 的 M3 默认
+  /// leadingAndTrailingTextStyle。
+  ///
+  /// 11 也刚好让 [leadingSlotWidth]（24）装得下 3 位数；换成 14 的 `bodyMedium`
+  /// 3 位数会溢出槽位被省略号截断。
+  static TextStyle metaStyle(ThemeData theme) =>
+      (theme.textTheme.labelSmall ?? const TextStyle()).copyWith(
         color: theme.colorScheme.onSurfaceVariant,
       );
 
@@ -101,7 +119,7 @@ enum ListDensity {
   ///   左右跳（用户反馈的"宽版数字更靠右"）。
   /// - 槽位内的数字**居中**（2026-12-06 由右对齐改来）：槽宽固定，所以封面位置
   ///   与位数无关；居中只是让 1–3 位数的视觉重心一致。
-  /// - 24 装得下 3 位数（bodySmall 约 20px）。
+  /// - 24 装得下 3 位数（`metaStyle` 的 `labelSmall` 11pt，3 位数约 20px）。
   double get leadingSlotWidth => 24;
 
   /// 槽位高度：与行高匹配（舒适 32 / 紧凑 28）。

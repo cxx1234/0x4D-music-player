@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Comfortable rows are 64pt with a 48pt cover — Material's two-line *dense* tier
+  (`8 + 48 + 8`) instead of the 72pt spec size. That size is built for a 56pt image
+  on touch and reads oversized on a desktop list, where the row was more than twice
+  the height of a macOS Music track row. `verticalPadding` had to drop to 8 as well:
+  `ListTile` treats it as another lower bound on the height, and 16 pushed the row
+  to 70 no matter what `rowHeight` said.
+- Row typography is Material 3 tokens again, shared by song, artist and settings
+  rows: the title is `titleMedium` (16 / w500 / +0.15 / 1.5), the subtitle
+  `bodySmall` (12 / w400 / +0.4 / 1.33) and the track number / duration
+  `labelSmall` (11 / w500 / +0.5 / 1.45). This deliberately departs from the roles
+  `ListTile` applies by default — `bodyLarge` (16 / w400) over `bodyMedium`
+  (14 / w400) — because those two body sizes are 2pt apart at the same weight and
+  read as one size on a 1x desktop display. 16 : 12 is a visible two-step ramp, and
+  the extra weight on the title separates it further. The smaller meta text also
+  keeps three-digit numbers inside the 24pt number slot, where 14pt overflowed it.
+- Settings rows now read those same styles instead of their own `bodySmall` forced
+  to 11pt, so the settings page and the song lists finally agree (and nothing in
+  the app is 11pt body text any more — the only 11pt token is `labelSmall`).
+- The explicit gap between title and subtitle is gone: the line heights carry it,
+  and the settings rows never had one.
+- Cover corner radius dropped two steps: `coverSize × 14%` → `9%` (5 at 56), which
+  reads sharper on the larger artwork.
+
 ## [0.5.11] - 2026-12-06
 
 ### Added

@@ -105,7 +105,8 @@ class QueueRow extends StatelessWidget {
                 '${index + 1}',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: density.subtitleStyle(theme),
+                // 与 SongTile 的序号同档：M3 `labelSmall`，11pt 才装得进 24 的槽位。
+                style: ListDensity.metaStyle(theme),
               ),
       ),
     );

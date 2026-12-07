@@ -308,40 +308,46 @@
 ## 6. 列表行高与垂直居中（SongTile / ListItemTile）
 
 - 组件：`lib/widgets/song_tile.dart`（歌曲行）、`lib/widgets/list_item_tile.dart`（歌手等实体行）。
-- **固定行高 72**：各页列表用 `ListView(itemExtent: 72)`（音乐库/歌手/队列 `_kQueueTileExtent`），
-  `IndexScrollbar` 的 `itemExtent` 也按 72 换算滚动位置 —— 三者必须与
-  `SongTile.kRowHeight`（72）一致。
+- **固定行高 64**（舒适档；队列 / 专辑详情固定紧凑 48）：各页列表用
+  `ListView(itemExtent: density.rowHeight)`，`IndexScrollbar` 的 `itemExtent` 也读同一个值
+  —— 三者必须与 `SongTile.kRowHeight`（= `ListDensity.comfortable.rowHeight`，64）一致。
 - ⚠️ **必须在 `ListTile` 上显式写 `minTileHeight: SongTile.kRowHeight`**：
   两个组件都把「副标题」放进 `title` 的 `Column` 里，`ListTile.subtitle` 恒为 null，
   于是 ListTile 始终按**单行**模式（默认行高 56）计算 `titleY`/`leadingY` 并居中。
-  外层 `itemExtent: 72` 把行高紧约束成 72 后，内容整体偏上 `(72-56)/2 = 8px`
+  外层 `itemExtent` 把行高紧约束成 64 后，内容整体偏上 `(64-48)/2 = 8px`
   —— 表现为**没有 ID3（无歌手/专辑）的歌曲行内容与封面整体偏上**（2026-09-17 修复）。
-- **回归测试**：`test/song_tile_layout_test.dart`（真实 `itemExtent: 72` 列表里断言
+- **回归测试**：`test/song_tile_layout_test.dart`（真实 `itemExtent: density.rowHeight` 列表里断言
   标题/行首槽位/封面相对行中心居中，宽度 0.5px 内）。
-- 注意：`itemExtent` 是硬约束，超大字号（系统文字缩放）下行内容高于 72 时仍会被挤，
+- 注意：`itemExtent` 是硬约束，超大字号（系统文字缩放）下行内容高于行高时仍会被挤，
   属固定行高列表的固有取舍。
 - **副标题按页面收窄**（2026-12-04）：`SongTile.subtitleMode` 三档 —— `artistAndAlbum`
   （默认）、`artistOnly`、`albumOnly`。专辑详情传 `artistOnly`（页头已写专辑名，合辑里
   歌手逐行不同），歌手详情传 `albumOnly`（页头已写歌手名，专辑逐行不同）；音乐库 / 我的
   收藏 / 播放列表详情 / 播放队列保持默认。收窄后首选字段为空会回落到另一项，副标题不会
-  整行消失，72 行高与垂直居中不受影响（`hasSubtitle` 与渲染共用同一份解析）。
+  整行消失，行高与垂直居中不受影响（`hasSubtitle` 与渲染共用同一份解析）。
   回归测试：`test/song_tile_subtitle_test.dart`。
 - **列表密度两档**（2026-12-04）：`ListDensity`（`lib/core/constants/list_density.dart`）
-  是行高的**唯一出处** —— 舒适 = 72 / 封面 **56** / 两行；紧凑 = 48 / 封面 32 / 单行
+  是行高的**唯一出处** —— 舒适 = **64** / 封面 **48** / 两行；紧凑 = 48 / 封面 32 / 单行
   「标题 · 歌手」。`SongTile` / `ListItemTile` 读调用方传入的 `density`，音乐库 /
   歌手 / 专辑详情 / 我的收藏 / 播放列表详情五个列表同时用它算 `ListView.itemExtent`
   与 `IndexScrollbar.itemExtent`（三者必须同源，见上文 72 的教训）。
-  - **行高 = 8 + leading + 8**（2026-12-06，照 M3 的 list spec 核过像素）：两行项在
-    规范里就是 `8 + 56 + 8 = 72`，行首图片 56×56；紧凑档 `8 + 32 + 8 = 48` 是同一套
-    节奏。改行高时 leading 要跟着 `rowHeight − 16` 走，别让上下留白偏离 8
-    （曾经 48 配 72 → 留白 12，行看着空）。
+  - **行高 = 8 + leading + 8**：舒适档 `8 + 48 + 8 = 64`（Flutter `ListTile` 的
+    **两行 dense** 档），紧凑档 `8 + 32 + 8 = 48`。M3 spec 的两行项是 `8 + 56 + 8 = 72`，
+    桌面上明显偏大（56 的正方形封面 + 两行字，行高是 macOS 音乐 App 曲目行的两倍多），
+    2026-12-07 收到 dense 档。改行高时 leading 要跟着 `rowHeight − 16` 走。
+  - ⚠️ **`verticalPadding` 也是行高的下界**：`ListTile` 取
+    `max(rowHeight, 内容高 + 2 × verticalPadding, leading 高 + 2 × verticalPadding)`。
+    舒适档试过 16 配 64 —— 实测被撑成 **70**；现在是 8，改这两项要一起看。
+  - **标题与副标题之间不再额外留白**（2026-12-07 改回 M3 字号后）：1.5 / 1.43 的行高
+    自带半行距，两行墨迹之间约 8pt，够用；再塞 `SizedBox` 只会把文本块从 44 顶到 46，
+    贴近 48 的封面。
     ⚠️ `ListTile` 的 `visualDensity` 必须显式 `VisualDensity.standard`：macOS 默认的
     compact 会把行首块钳到 48（56 的封面被压成 56×48）、并把 `horizontalTitleGap`
     缩掉 4（16 → 12）。详见 `Pitfalls.md` C23。
   - **leading 是图片还是头像，尺寸不同**（M3 list item）：图片 **56×56**
     （`ListDensity.coverSize`，歌曲行封面）；圆形文字头像 **40×40**
     （`ListDensity.avatarSize`，歌手列表）。别让头像跟着 `coverSize` 走 —— 56 的圆圈在
-    72 的行里只剩 8 的留白，看着像块色块而不是头像。紧凑档头像 32（48 行里保 8 留白，
+    64 的行里只剩 8 的留白，看着像块色块而不是头像。紧凑档头像 32（48 行里保 8 留白，
     40 只剩 4）。骨架的圆形占位也读 `avatarSize`。
   - 紧凑档单行用 `Text.rich` 拼「标题 · 首选字段」：用 `Row` + 两个 `Flexible`
     会两边都被截断。首选字段跟 `SongSubtitleMode` 走（歌手页仍是专辑）。
@@ -372,7 +378,7 @@
       变宽）。实现上 `PopupMenuButton(enabled: false)` 还要显式给 `iconColor`
       （`onSurface` 38%）—— 不给的话 PopupMenuButton 会自己给 `Icon` 上色，禁用灰不生效；
       右键菜单关掉。
-  - 封面圆角按 `coverSize × 14%` 等比缩放（56 → 7.8，32 → 4.5）—— 写死 6 会让
+  - 封面圆角按 `coverSize × 9%` 等比缩放（56 → 5.0，32 → 2.9）—— 写死 6 会让
     56 的大封面看着是方角（相对圆角从 13.6% 掉到 10.7%）。
   - 播放列表详情的行首封面也走 `density.coverSize` / `coverRadius`（紧凑 32/4.5），
     不要留写死的 40 —— 那会让带把手的行明显比别的行"胖"。
@@ -420,12 +426,22 @@
   `end 24`（与 token 的 16/16 不符，属已知偏差 flutter/flutter#141919），否则时长 / 三点
   会比行首多缩 8px。
   回归测试：`test/song_tile_layout_test.dart`「行内容左右都是 16」。
-- **列表排版自成一档**（2026-12-06 晚）：`ListDensity.titleStyle` = 15 / w500 / 字距 0 /
-  行高 1.25（行盒 18.75），`ListDensity.subtitleStyle` = 12.5 / 字距 0 / 行高 1.2（行盒 15）。
-  M3 的 `bodyLarge`（16 / w400 / 字距 +0.5 / 行高 1.5）是给阅读型正文的：两行文本块会到
-  40，在 72 的行里比封面还高，看着又空又散。收紧之后文本块约 34，`封面 : 文本块` 从
-  1.1 提到 1.65，封面才成为行的主导元素。
-  ⚠️ 副标题的 12.5 是刻意的非整数：12 太小、13 会让 15/13 的层级糊掉。
+- **列表排版用 M3 token，但刻意偏离 list 角色**（2026-12-07；唯一出处
+  `lib/core/constants/list_density.dart`，静态方法，两档密度共用）：
+  - `titleStyle` = `titleMedium`（16 / **w500** / 字距 +0.15 / 行高 1.5）+ `onSurface`
+  - `subtitleStyle` = `bodySmall`（12 / w400 / +0.4 / 1.33）+ `onSurfaceVariant`
+  - `metaStyle` = `labelSmall`（11 / w500 / +0.5 / 1.45）+ `onSurfaceVariant`
+  - ⚠️ **不要"改回 M3 默认"**：`ListTile` 的 M3 默认是 `bodyLarge`（16 / w400）+
+    `bodyMedium`（**14** / w400），body 阶梯只隔 2pt 且同字重，1x 桌面上 16/14 看起来是
+    同一个字号（2026-12-07 实机试过，副标题明显偏大）。现在的 16 : 12 = 1.33 才是桌面上
+    该有的两档差，w500 让标题再多一层重量。两行文本块 40（24 + 16），封面 48。
+  - **序号 / 时长这类行首行尾文字走 `metaStyle`**（= M3 的 leadingAndTrailingTextStyle）：
+    11pt 才装得下 24 宽的序号槽（`leadingSlotWidth`），14 写 3 位数会溢出、被省略号截断。
+  - **设置页是同一套**：`OptionRowText` 的标题读 `ListDensity.titleStyle`，副标题读
+    `optionRowSubtitleStyle` → `ListDensity.subtitleStyle`（原先是手改的 `bodySmall` 11，
+    已取消）。新增"标题 + 副标题"的行一律取这三个方法，别在页面里写 `textTheme.xxx`。
+  - **当前播放行加粗**是另一处刻意偏离（M3 只用 `primary` 上色）—— 保留是为了在没有
+    底色块的列表里也能一眼找到；要改只动 `SongTile` 的 `FontWeight.bold` 两处。
 - **播放队列行抽成 `QueueRow`**（`lib/features/player/queue_row.dart`，2026-12-06）：队列
   不显示封面，行首那 24×28 的槽位轮着承担四种角色 —— 勾选框（删除模式）/ 拖拽把手
   （排序模式）/ 播放图标（当前项）/ 序号。把手外观统一用 `RowDragHandle`
@@ -794,7 +810,8 @@
   - `OptionRow`：「leading 图标 + 标题/副标题 + 右槽」的三段式行；
   - `OptionRowText`：标题 + 副标题文本块（ListTile 行的 `title` 也用它）；
   - `ShrinkableTrailing`：右槽「宽度上限 + 等比缩小」（分段按钮用）；
-  - `optionRowSubtitleStyle`：副标题样式（11px、`onSurfaceVariant`）。
+  - `optionRowSubtitleStyle`：副标题样式，直接转调 `ListDensity.subtitleStyle`
+    （`bodySmall` 12 + `onSurfaceVariant`），**不要再手写字号**。
 - **何时用 `OptionRow`**：右槽是分段按钮、横向色板等「要占剩余宽度」的控件时。
   `ListTile.trailing` 只按内容固有宽度摆放，装不下这类弹性控件。
   **其余设置行继续用 `ListTile`**（M3 默认的内边距、icon 注入、水波 / hover / 焦点
