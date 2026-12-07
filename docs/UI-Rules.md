@@ -1122,3 +1122,21 @@
   卡片下方约 287px，空态自然高度约 241px。
 - 水平居中的前提是整块拿到列表的**满宽约束**：原先 `Container(width: double.infinity)`
   只做这件事，改成 `Padding` + `Center` 后由 sliver 的 tight width 保证。
+
+## 24. 危险确认按钮要成对覆盖前景色（2026-12-07）
+
+- 破坏性操作的确认按钮是 `FilledButton` + `error` 底色。**只传 `backgroundColor`
+  不够**：`FilledButton` 的前景色默认取 `colorScheme.onPrimary`（主题色），不会
+  跟着背景变成 `onError`，深色主题下就是一块主题色的字压在粉色 error 底上。
+- 必须成对写：
+
+  ```dart
+  FilledButton.styleFrom(
+    backgroundColor: scheme.error,
+    foregroundColor: scheme.onError,
+  )
+  ```
+
+- 落点：播放列表卡片与详情页的「删除播放列表」确认框（`playlist_page.dart` /
+  `playlist_detail_page.dart`）。`styleFrom` 同时会用 `foregroundColor` 派生
+  pressed / hovered / focused 的 overlay，水波也不会再偏主题色。

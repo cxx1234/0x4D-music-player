@@ -43,6 +43,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   reads sharper on the larger artwork.
 
 ### Fixed
+- The "Delete playlist" confirm dialog's danger button no longer draws its label
+  in the theme color. It overrode only `backgroundColor: error`, while
+  `FilledButton` keeps its default `onPrimary` foreground, so the text did not
+  pair with the error fill; the playlist page and the playlist detail page now
+  pass `foregroundColor: onError` as well, which also makes the pressed/hovered
+  overlay follow the text color instead of the theme accent.
 - Importing a playlist no longer crashes when the picker returns several files.
   The dialog allowed multiple selection, but the import flow then read
   `files.single`, which throws once two `.m3u8` files are chosen (import maps one

@@ -205,6 +205,7 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage>
           FilledButton(
             style: FilledButton.styleFrom(
               backgroundColor: Theme.of(context).colorScheme.error,
+              foregroundColor: Theme.of(context).colorScheme.onError,
             ),
             onPressed: () => Navigator.pop(context, true),
             child: Text(context.l10n.commonDelete),
