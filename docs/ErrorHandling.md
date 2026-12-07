@@ -59,6 +59,7 @@
 | 队列 | 保存失败 | `play_queue.dart` `_saveToJson` | `warning` |
 | M3U | 导出写文件失败 | `playlist_io.dart` `exportPlaylistToFile` | `error` + SnackBar「导出失败」 |
 | M3U | 导入读文件失败 | `playlist_io.dart` `importM3uFromFile` | `error` + SnackBar「导入失败」 |
+| M3U | 导入有条目未匹配到库中歌曲 | `playlist_io.dart` `_logUnmatched` | `warning`（每条 `  skipped [原因] 标签 \| 时长 \| 解析后路径`，最多 20 条 + 剩余条数）+ 汇总行含 `notFound` / `ambiguous` |
 | 封面 | 删除缓存失败 | `album_art_cache_service.dart` `deleteArt` | `warning` |
 | 封面 | 保存专辑封面失败 | `song_repository.dart`(两处) | `warning` |
 | 文件夹监视 | 新文件/修改解析失败 | `folder_watcher_service.dart` `_onFileAdded`/`_onFileModified` | `warning` |

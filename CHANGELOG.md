@@ -8,6 +8,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- Importing a playlist now logs which entries it could not match. The summary
+  line only reported a count (`skipped=4`), with no way to tell which four songs
+  were dropped; it now also splits the count into `notFound` and `ambiguous`, and
+  each skipped entry gets its own `warning` line with the `#EXTINF` label, the
+  duration and the resolved path — the resolved one, so a relative entry shows
+  where it was actually looked up. A skipped path that still exists on disk is
+  called out as "not in the library (rescan?)", which is the usual cause: the
+  folder has not been scanned yet. At most 20 entries are listed, with the
+  remaining count in a closing line, so a long playlist cannot flood the log.
+  Entries repeated inside the file are counted as duplicates instead of showing
+  up twice.
 - Comfortable rows are 64pt with a 48pt cover — Material's two-line *dense* tier
   (`8 + 48 + 8`) instead of the 72pt spec size. That size is built for a 56pt image
   on touch and reads oversized on a desktop list, where the row was more than twice

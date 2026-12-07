@@ -63,7 +63,9 @@ Future<M3uMatchReport> importM3uFromFile(String filePath) async {
     'M3U',
     'Import matched ${report.matches.length}/${report.total}: '
         'path=${report.matchedByPath}, metadata=${report.matchedByMetadata}, '
-        'duplicates=${report.duplicates}, skipped=${report.skipped}',
+        'duplicates=${report.duplicates}, skipped=${report.skipped} '
+        '(notFound=${report.skippedNotFound}, '
+        'ambiguous=${report.skippedAmbiguous})',
   );
   for (final match in report.matches) {
     // 非路径命中值得留痕：它能解释「为什么这首歌来自另一个路径」。
@@ -74,5 +76,52 @@ Future<M3uMatchReport> importM3uFromFile(String filePath) async {
           '${match.song.filePath}',
     );
   }
+  _logUnmatched(report);
   return report;
+}
+
+/// 单次导入最多列出这么多条未匹配明细，避免几千首的歌单把日志刷爆。
+const _maxLoggedMisses = 20;
+
+/// 逐条记录未匹配的路径，让「少了几首」在日志里可查、可对照。
+void _logUnmatched(M3uMatchReport report) {
+  if (report.misses.isEmpty) return;
+  final count = report.misses.length;
+  final listed = count > _maxLoggedMisses ? _maxLoggedMisses : count;
+  AppLogger.warning(
+    'M3U',
+    'Import skipped $count ${count == 1 ? 'entry' : 'entries'}; listing $listed:',
+  );
+  for (final miss in report.misses.take(_maxLoggedMisses)) {
+    AppLogger.warning(
+      'M3U',
+      '  skipped [${miss.reason.name}] ${_describe(miss)}',
+    );
+  }
+  final hidden = count - listed;
+  if (hidden > 0) {
+    AppLogger.warning('M3U', '  ...and $hidden more skipped entries');
+  }
+}
+
+/// 未匹配条目的可读描述：标签（若有）、时长（若有）、解析后的路径。
+///
+/// 路径在磁盘上存在却没进库时额外标注一句 —— 这是最常见也最可修的情况
+/// （文件夹加过但还没扫描）。
+String _describe(M3uMiss miss) {
+  final parts = <String>[];
+  final label = miss.entry.label;
+  if (label != null) parts.add('"$label"');
+  if (miss.entry.durationSeconds > 0) {
+    parts.add('${miss.entry.durationSeconds}s');
+  }
+  if (miss.reason == M3uMissReason.ambiguous && miss.candidates > 1) {
+    parts.add('${miss.candidates} candidates');
+  }
+  parts.add(miss.resolvedPath);
+  if (miss.reason == M3uMissReason.notFound &&
+      File(miss.resolvedPath).existsSync()) {
+    parts.add('file exists but is not in the library (rescan?)');
+  }
+  return parts.join(' | ');
 }

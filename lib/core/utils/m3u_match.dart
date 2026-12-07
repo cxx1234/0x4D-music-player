@@ -29,10 +29,42 @@ class M3uMatch {
   const M3uMatch({required this.entry, required this.song, required this.tier});
 }
 
+/// 未命中的原因。
+enum M3uMissReason {
+  /// 每一级都没有候选：库中确实没有这一条。
+  notFound,
+
+  /// 有候选但无法唯一确定（例如同名的多首不同歌曲），按约定不猜。
+  ambiguous,
+}
+
+/// 一条未命中记录——用来回答「到底哪几首被忽略了」。
+class M3uMiss {
+  final M3uEntry entry;
+
+  /// 解析后的绝对路径（相对路径已按 m3u 所在目录拼接）。
+  final String resolvedPath;
+
+  final M3uMissReason reason;
+
+  /// 判为歧义时的候选数；未找到任何候选时为 0。
+  final int candidates;
+
+  const M3uMiss({
+    required this.entry,
+    required this.resolvedPath,
+    required this.reason,
+    required this.candidates,
+  });
+}
+
 /// 整份 M3U 的匹配报告。
 class M3uMatchReport {
   /// 命中的条目，按文件顺序去重（同一首歌只保留首次命中）。
   final List<M3uMatch> matches;
+
+  /// 未命中的条目，保留文件顺序与原始路径。
+  final List<M3uMiss> misses;
 
   /// 文件中的路径条目总数。
   final int total;
@@ -42,6 +74,7 @@ class M3uMatchReport {
 
   const M3uMatchReport({
     required this.matches,
+    required this.misses,
     required this.total,
     required this.duplicates,
   });
@@ -61,7 +94,15 @@ class M3uMatchReport {
   int get matchedByMetadata => matches.length - matchedByPath;
 
   /// 没有匹配到任何库中歌曲的条目数（不含重复项）。
-  int get skipped => total - matches.length - duplicates;
+  int get skipped => misses.length;
+
+  /// 未命中里「库中没有候选」的条数。
+  int get skippedNotFound =>
+      misses.where((m) => m.reason == M3uMissReason.notFound).length;
+
+  /// 未命中里「有候选但无法唯一确定」的条数。
+  int get skippedAmbiguous =>
+      misses.where((m) => m.reason == M3uMissReason.ambiguous).length;
 }
 
 /// 按「路径 → 归一化路径 → 目录+文件名 → 元数据」分级匹配 m3u 条目。
@@ -108,12 +149,18 @@ M3uMatchReport matchM3uEntries({
   }
 
   final matches = <M3uMatch>[];
+  final misses = <M3uMiss>[];
   final seenSongIds = <int>{};
+  final seenPaths = <String>{};
   var duplicates = 0;
 
   for (final entry in entries) {
     final resolved = resolveM3uPath(entry.path, baseDir, homeDir: homeDir);
-    final match = _matchEntry(
+    // 同一条目在文件里重复出现只处理第一次：无论命中与否，重复项都不该
+    // 影响「导入了几首」和「缺了哪几首」。
+    final isRepeatedPath = !seenPaths.add(resolved);
+
+    final outcome = _matchEntry(
       entry: entry,
       resolved: resolved,
       caseInsensitive: caseInsensitive,
@@ -124,8 +171,25 @@ M3uMatchReport matchM3uEntries({
       byArtistTitle: byArtistTitle,
       byTitle: byTitle,
     );
-    if (match == null) continue;
 
+    final match = outcome.match;
+    if (match == null) {
+      if (isRepeatedPath) {
+        duplicates++;
+        continue;
+      }
+      misses.add(
+        M3uMiss(
+          entry: entry,
+          resolvedPath: resolved,
+          reason: outcome.miss,
+          candidates: outcome.candidates,
+        ),
+      );
+      continue;
+    }
+
+    // 不同路径也可能指向同一首歌（换过容器/改过名），同样只收一次。
     if (!seenSongIds.add(match.song.id)) {
       duplicates++;
       continue;
@@ -135,6 +199,7 @@ M3uMatchReport matchM3uEntries({
 
   return M3uMatchReport(
     matches: matches,
+    misses: misses,
     total: entries.length,
     duplicates: duplicates,
   );
@@ -156,7 +221,7 @@ String normalizeMatchText(String? text) {
   );
 }
 
-M3uMatch? _matchEntry({
+_Outcome _matchEntry({
   required M3uEntry entry,
   required String resolved,
   required bool caseInsensitive,
@@ -169,30 +234,39 @@ M3uMatch? _matchEntry({
 }) {
   final exact = byExactPath[resolved] ?? byExactPath[entry.path];
   if (exact != null) {
-    return M3uMatch(entry: entry, song: exact, tier: M3uMatchTier.path);
+    return _matched(entry, exact, M3uMatchTier.path);
   }
 
   final normalized =
       byPathKey[_pathKey(resolved, caseInsensitive: caseInsensitive)];
   if (normalized != null) {
-    return M3uMatch(
-      entry: entry,
-      song: normalized,
-      tier: M3uMatchTier.normalizedPath,
-    );
+    return _matched(entry, normalized, M3uMatchTier.normalizedPath);
   }
 
-  final byNameHit = _select(
+  // 走到这里说明没有任何一级能唯一确定，最终原因由下面累积：
+  // 某一级出现过多个候选就是「歧义」，否则是「库中没有」。
+  var miss = M3uMissReason.notFound;
+  var candidates = 0;
+  void noteCandidates(int found) {
+    if (found <= 1) return;
+    miss = M3uMissReason.ambiguous;
+    if (found > candidates) candidates = found;
+  }
+
+  final byNameResult = _select(
     byName[_nameKeyOfPath(resolved)],
     entry: entry,
     allowPreference: true,
   );
-  if (byNameHit != null) {
-    return M3uMatch(entry: entry, song: byNameHit, tier: M3uMatchTier.name);
+  if (byNameResult.song != null) {
+    return _matched(entry, byNameResult.song!, M3uMatchTier.name);
   }
+  noteCandidates(byNameResult.candidates);
 
   final label = entry.label;
-  if (label == null) return null;
+  if (label == null) {
+    return _unmatched(miss, candidates);
+  }
 
   final artistTag = entry.artist;
   if (artistTag != null) {
@@ -203,8 +277,8 @@ M3uMatch? _matchEntry({
       entry: entry,
       allowPreference: true,
     );
-    if (hit != null) {
-      return M3uMatch(entry: entry, song: hit, tier: M3uMatchTier.metadata);
+    if (hit.song != null) {
+      return _matched(entry, hit.song!, M3uMatchTier.metadata);
     }
   }
 
@@ -213,42 +287,56 @@ M3uMatch? _matchEntry({
     entry: entry,
     allowPreference: true,
   );
-  if (byFullLabel != null) {
-    return M3uMatch(
-      entry: entry,
-      song: byFullLabel,
-      tier: M3uMatchTier.metadata,
-    );
+  if (byFullLabel.song != null) {
+    return _matched(entry, byFullLabel.song!, M3uMatchTier.metadata);
   }
 
   // 标签只有标题（或本机歌手标签与来源不同）时退回按标题匹配。
   // 证据弱，因此要求候选唯一，不做偏好挑选。
-  final byTitleHit = _select(
+  final byTitleResult = _select(
     byTitle[normalizeMatchText(_titleCandidate(label))],
     entry: entry,
     allowPreference: false,
   );
-  if (byTitleHit != null) {
-    return M3uMatch(
-      entry: entry,
-      song: byTitleHit,
-      tier: M3uMatchTier.metadata,
-    );
+  if (byTitleResult.song != null) {
+    return _matched(entry, byTitleResult.song!, M3uMatchTier.metadata);
   }
+  noteCandidates(byTitleResult.candidates);
 
-  return null;
+  return _unmatched(miss, candidates);
 }
+
+/// 命中：把歌曲包成 [_Outcome]，未命中原因用不到。
+_Outcome _matched(M3uEntry entry, Song song, M3uMatchTier tier) => (
+  match: M3uMatch(entry: entry, song: song, tier: tier),
+  miss: M3uMissReason.notFound,
+  candidates: 0,
+);
+
+/// 未命中：命中信息为空，带上原因与候选数供报告/日志使用。
+_Outcome _unmatched(M3uMissReason miss, int candidates) =>
+    (match: null, miss: miss, candidates: candidates);
+
+/// 单条条目的匹配结果：命中则 [match] 非空，未命中则带 [miss] 原因。
+typedef _Outcome = ({M3uMatch? match, M3uMissReason miss, int candidates});
+
+/// 某一级匹配的结果：命中歌曲（可能为空）与该级剩余的候选数。
+///
+/// 候选数供未命中时区分「库中没有」与「有多个候选但不敢猜」。
+typedef _Selected = ({Song? song, int candidates});
 
 /// 在候选里挑一首：先用时长/专辑收窄，唯一则命中。
 ///
 /// [allowPreference] 为真时，收窄后仍是多个候选就按确定性规则挑一个
-/// （同一首歌的多份拷贝：flac / m4a 各一份）；为假时视为歧义、返回 null。
-Song? _select(
+/// （同一首歌的多份拷贝：flac / m4a 各一份）；为假时视为歧义、返回空歌曲。
+_Selected _select(
   List<Song>? candidates, {
   required M3uEntry entry,
   required bool allowPreference,
 }) {
-  if (candidates == null || candidates.isEmpty) return null;
+  if (candidates == null || candidates.isEmpty) {
+    return (song: null, candidates: 0);
+  }
 
   var pool = candidates;
   if (pool.length > 1 && entry.durationSeconds > 0) {
@@ -257,9 +345,9 @@ Song? _select(
   if (pool.length > 1) {
     pool = _narrowByAlbum(pool, entry.album);
   }
-  if (pool.length == 1) return pool.single;
-  if (!allowPreference) return null;
-  return _preferred(pool);
+  if (pool.length == 1) return (song: pool.single, candidates: 1);
+  if (!allowPreference) return (song: null, candidates: pool.length);
+  return (song: _preferred(pool), candidates: pool.length);
 }
 
 List<Song> _narrowByDuration(List<Song> pool, int seconds) {

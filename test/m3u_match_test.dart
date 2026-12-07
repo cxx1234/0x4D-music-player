@@ -187,6 +187,65 @@ void main() {
     expect(report.skipped, 1);
   });
 
+  group('未匹配明细', () {
+    test('记录原始标签与解析后的路径，原因是没有候选', () {
+      final report = _run(
+        '#EXTINF:200,A - Missing\n'
+        'sub/Missing.flac\n',
+        [_song(id: 1, filePath: '/music/other.mp3')],
+        baseDir: '/m3u',
+      );
+
+      expect(report.misses, hasLength(1));
+      final miss = report.misses.single;
+      expect(miss.entry.path, 'sub/Missing.flac');
+      expect(miss.resolvedPath, '/m3u/sub/Missing.flac');
+      expect(miss.entry.label, 'A - Missing');
+      expect(miss.entry.durationSeconds, 200);
+      expect(miss.reason, M3uMissReason.notFound);
+      expect(miss.candidates, 0);
+      expect(report.skippedNotFound, 1);
+      expect(report.skippedAmbiguous, 0);
+    });
+
+    test('同名多首时记下候选数，原因标为歧义', () {
+      final report = _run('#EXTINF:100,Intro\n/old/Other/01 Intro.mp3\n', [
+        _song(
+          id: 1,
+          filePath: '/lib/AlbA/01 Intro.mp3',
+          title: 'Intro',
+          artist: 'A',
+          durationMs: 100000,
+        ),
+        _song(
+          id: 2,
+          filePath: '/lib/AlbB/01 Intro.mp3',
+          title: 'Intro',
+          artist: 'B',
+          durationMs: 100000,
+        ),
+      ]);
+
+      final miss = report.misses.single;
+      expect(miss.reason, M3uMissReason.ambiguous);
+      expect(miss.candidates, 2);
+      expect(report.skippedAmbiguous, 1);
+    });
+
+    test('重复条目计入 duplicates，不出现在未匹配里', () {
+      final report = _run('/music/a.mp3\n/nope/b.mp3\n/nope/b.mp3\n', [
+        _song(id: 1, filePath: '/music/a.mp3'),
+      ]);
+
+      expect(report.misses.map((m) => m.entry.path), ['/nope/b.mp3']);
+      expect(report.duplicates, 1);
+      expect(
+        report.matches.length + report.misses.length + report.duplicates,
+        report.total,
+      );
+    });
+  });
+
   test('文件内重复条目只导入一次，且不计入未匹配', () {
     final report = _run('/music/a.mp3\n/music/a.mp3\n', [
       _song(id: 1, filePath: '/music/a.mp3'),
