@@ -1274,7 +1274,7 @@ abstract class AppLocalizations {
   /// Multi-disc album: header separating the track lists of each disc.
   ///
   /// In en, this message translates to:
-  /// **'DISC {number}'**
+  /// **'DISC {number}'**
   String albumDiscLabel(int number);
 
   /// Artist detail section header for albums.

@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../app/theme.dart';
 import '../core/constants/motion.dart';
 import '../core/database/database.dart';
 import '../core/utils/display_format.dart';
@@ -160,9 +161,9 @@ class SongInfoCard extends StatelessWidget {
     color: theme.colorScheme.onSurfaceVariant,
   );
 
-  /// 格式 | 采样率：颜色更灰、字号更小。
+  /// 格式 | 采样率：颜色更灰、字号更小（走全局的「安静档」，见 `quietMetaText`）。
   TextStyle? get _metaStyle => theme.textTheme.bodySmall?.copyWith(
-    color: theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.6),
+    color: quietMetaText(theme.colorScheme),
   );
 
   /// 文件信息行：编码（胶囊，靠左）+ 采样率 / 位深（靠右）。

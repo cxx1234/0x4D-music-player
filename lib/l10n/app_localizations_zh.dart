@@ -728,7 +728,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String albumDiscLabel(int number) {
-    return '光盘$number';
+    return '光盘 $number';
   }
 
   @override

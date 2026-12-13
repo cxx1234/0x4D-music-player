@@ -238,6 +238,8 @@
     `_kAlbumCaptionPadding` = 左右 8 / 底 8（**底部这 8 不能省**：圆角 12 会把贴着底边的
     年份行切掉一角）；标题 `bodyMedium` 14/w500、年份 `bodySmall` 12/**w500**/
     `onSurfaceVariant` 且**不写括号**，**紧跟标题**（不沉底：标题折两行时年份自然下移）。
+    **缺年份时显示 em dash `—`**，颜色降到安静档（`quietMetaText`）—— 整块隐藏会让
+    卡底比邻居多出 ~30px 的白（文本区高度是固定算式）。
     轨道高度由 `_kAlbumCardWidth + _kAlbumCardGap + _kAlbumCaptionHeight +
     _kAlbumShadowRoom` 推出，**不要**再写死魔数（以前 240 是手算的，字号一动就裁字）。
     `_kAlbumShadowRoom` = 3px 是必需的：横向 `ListView` 会把条目**拉满视口高度**
@@ -1188,7 +1190,13 @@
 ## 27. 多碟专辑的碟标题（2026-12-13）
 
 - 文字走 ARB `albumDiscLabel`：en **`DISC {n}`**（保留全大写，Flutter 没有
-  text-transform，大写只能写进文案），zh **`光盘{n}`**。
+  text-transform，大写只能写进文案），zh **`光盘 {n}`**。
+- 「碟」与编号之间是 **EN SPACE（U+2002，≈0.5em）**，不是普通空格：14pt 上普通空格
+  只有约 4px，编号会贴住前面的字；宽字距标题要的是「标签 + 值」的呼吸感。改文案时
+  别把那个不可见字符删了。
+- 缺年份时年份行用 **em dash `—`** 占位（语言无关、不进 ARB、天然读作「没有这项
+  数据」），颜色走 `quietMetaText(scheme)`（安静档）。不能整行隐藏：卡片文本区是
+  固定高度（两行标题 + 年份），空着会比邻居多出一块 30px 的白。
 - 颜色用 `sectionAccent(scheme)`（`lib/app/theme.dart`）= `primary` 的 HSL 饱和度
   降到 85%（色相、明度不动）—— 它比正文标题低一级，直接用 `primary` 太抢。
 - ⚠️ **不能再压低饱和度**：M3 的 `primary` 在浅色主题下对 `surface` 只有

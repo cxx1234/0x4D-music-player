@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- The album rail no longer leaves a hole under albums without a year. The caption
+  area has a fixed height (two title lines plus the year), so hiding the line
+  outright made those cards carry ~30pt of extra white at the bottom; a missing
+  year now shows an em dash in the quiet text tier instead — language neutral, so
+  it needs no ARB entry, and it reads as "no data" rather than as content.
 - A multi-disc album's disc header is one notch quieter: its accent is the theme
   colour with HSL saturation at 85% instead of the full `primary`, which read too
   loud next to the neutral section headers elsewhere. Hue and lightness are
@@ -62,6 +67,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The seek times under the progress bar use `onSurfaceVariant` instead of the
   body text colour. At 16:1 they were the darkest small text on the page —
   darker than the artist name above them — which inverted the hierarchy.
+- A multi-disc album's disc header keeps a wider gap between the disc label and
+  its number: an EN SPACE (U+2002) instead of a plain one, which is only ~4pt at
+  14pt and left the number glued to the word.
 - A multi-disc album's disc header is localized: `DISC 1` was a hardcoded English
   literal, so the Chinese UI showed it too. It is now `DISC {n}` in English and
   `光盘{n}` in Chinese, through the usual ARB key.

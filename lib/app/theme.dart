@@ -155,3 +155,12 @@ Color sectionAccent(ColorScheme scheme) {
 
 /// 见 [sectionAccent]。
 const double _kSectionAccentSaturation = 0.85;
+
+/// 「安静档」文字色：`onSurfaceVariant` 再压到 60% 不透明度。
+///
+/// 只给**不承载关键信息**的元数据用（歌曲信息卡里的采样率 / 位深、专辑卡缺年份时的
+/// 占位横线）。浅色主题下它的实际对比度约 3.1:1，低于 WCAG AA —— 这是刻意的取舍：
+/// 再淡一档就彻底看不见，再淡不下来的话它就回到了 `onSurfaceVariant`（6.76:1），
+/// 也就失去了"不抢眼"的意义。**不要把正文级的文字放进这一档。**
+Color quietMetaText(ColorScheme scheme) =>
+    scheme.onSurfaceVariant.withValues(alpha: 0.6);

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../app/theme.dart';
 import '../../core/constants/layout.dart';
 import '../../core/constants/list_density.dart';
 import '../../core/database/database.dart';
@@ -955,18 +956,23 @@ class _ArtistAlbumCard extends StatelessWidget {
                           ),
                         ),
                       ),
-                      // 年份独立文本块：小一号、颜色更灰；无年份则整块隐藏。
-                      // 不写手写括号，和副标题的「· 」分隔保持一致。
-                      if (album.year != null) ...[
-                        const SizedBox(height: 2),
-                        Text(
-                          '${album.year}',
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            fontWeight: FontWeight.w500,
-                            color: theme.colorScheme.onSurfaceVariant,
-                          ),
+                      // 年份独立文本块：小一号、颜色更灰；不写手写括号，和副标题的
+                      // 「· 」分隔保持一致。
+                      //
+                      // 缺年份**不留空**：卡片是固定文本区高度（两行标题 + 年份），
+                      // 空着会在卡底留一块比邻居多 30px 的白。用一条 em dash 占位 ——
+                      // 语言无关（不进 ARB）、天然读作"没有这项数据"，颜色比年份再淡
+                      // 一档（安静档），不去抢注意力。
+                      const SizedBox(height: 2),
+                      Text(
+                        album.year?.toString() ?? '—',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          fontWeight: FontWeight.w500,
+                          color: album.year != null
+                              ? theme.colorScheme.onSurfaceVariant
+                              : quietMetaText(theme.colorScheme),
                         ),
-                      ],
+                      ),
                     ],
                   ),
                 ),
