@@ -197,6 +197,7 @@
   "artistSongs": "{count, plural, other{{count} 首歌曲}}",
   "artistAlbums": "{count, plural, other{{count} 张专辑}}",
   "artistSectionAlbums": "专辑 ({count})",
+  "albumDiscLabel": "光盘{number}",
   "artistSectionSongs": "歌曲 ({count})",
   "libraryParsingMetadata": "正在解析元数据 {processed}/{total}...",
   "libraryScanDone": "扫描完成：{summary}",

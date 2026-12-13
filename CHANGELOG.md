@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- A multi-disc album's disc header is one notch quieter: its accent is the theme
+  colour with HSL saturation at 85% instead of the full `primary`, which read too
+  loud next to the neutral section headers elsewhere. Hue and lightness are
+  untouched, and the colour is still the only place in the app that mixes
+  all-caps with wide tracking.
 - Importing a playlist now logs which entries it could not match. The summary
   line only reported a count (`skipped=4`), with no way to tell which four songs
   were dropped; it now also splits the count into `notFound` and `ambiguous`, and
@@ -57,6 +62,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The seek times under the progress bar use `onSurfaceVariant` instead of the
   body text colour. At 16:1 they were the darkest small text on the page —
   darker than the artist name above them — which inverted the hierarchy.
+- A multi-disc album's disc header is localized: `DISC 1` was a hardcoded English
+  literal, so the Chinese UI showed it too. It is now `DISC {n}` in English and
+  `光盘{n}` in Chinese, through the usual ARB key.
 - Clicking the scrollbar track pages again. `IndexScrollbar` replaces the
   framework scrollbar, and with the drag-only gesture set a plain click did
   nothing at all — the "jump to the track position" branch only ran once a drag

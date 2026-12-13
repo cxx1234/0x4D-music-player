@@ -727,6 +727,11 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String albumDiscLabel(int number) {
+    return '光盘$number';
+  }
+
+  @override
   String artistSectionAlbums(int count) {
     return '专辑 ($count)';
   }

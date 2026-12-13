@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../app/theme.dart';
 import '../../core/constants/layout.dart';
 import '../../core/constants/list_density.dart';
 import '../../core/database/database.dart';
@@ -524,9 +525,11 @@ class _DiscHeader extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 16, 0, 8),
       child: Text(
-        'DISC $disc',
+        // 中英都走 ARB（en 保留全大写，zh「光盘N」）—— 这是唯一一处「全大写 + 宽字距」
+        // 的区块标题，所以文字本身必须来自 l10n，不能写死。
+        context.l10n.albumDiscLabel(disc),
         style: theme.textTheme.labelLarge?.copyWith(
-          color: theme.colorScheme.primary,
+          color: sectionAccent(theme.colorScheme),
           fontWeight: FontWeight.w700,
           letterSpacing: 1.2,
         ),

@@ -789,6 +789,11 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String albumDiscLabel(int number) {
+    return 'DISC $number';
+  }
+
+  @override
   String artistSectionAlbums(int count) {
     return 'Albums ($count)';
   }

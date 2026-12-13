@@ -880,6 +880,15 @@
       }
     }
   },
+  "albumDiscLabel": "DISC {number}",
+  "@albumDiscLabel": {
+    "description": "Multi-disc album: header separating the track lists of each disc.",
+    "placeholders": {
+      "number": {
+        "type": "int"
+      }
+    }
+  },
   "artistSectionAlbums": "Albums ({count})",
   "@artistSectionAlbums": {
     "description": "Artist detail section header for albums.",

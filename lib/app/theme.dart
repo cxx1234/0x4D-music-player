@@ -134,3 +134,24 @@ class AppTheme {
     );
   }
 }
+
+/// 区块标题的强调色：`primary` 降一档饱和度。
+///
+/// 用在「全大写 + 宽字距」那一类区块标题（多碟专辑的碟标题）。它们比正文标题低一级，
+/// 但要保住主题色的身份 —— 直接用 `primary` 太抢，所以把 HSL 饱和度压到 85%，
+/// 色相和明度都不动。
+///
+/// ⚠️ **不能再往下压**：M3 的 `primary` 在浅色主题里对 `surface` 只有 4.77–4.92
+/// （贴 WCAG AA 的 4.5 线），压到 78% 时最差的 indigo 会掉到 4.50 —— 正好踩线。
+/// `test/theme_section_accent_test.dart` 会遍历每个主题色守住 ≥ 4.5。
+Color sectionAccent(ColorScheme scheme) {
+  final hsl = HSLColor.fromColor(scheme.primary);
+  return hsl
+      .withSaturation(
+        (hsl.saturation * _kSectionAccentSaturation).clamp(0.0, 1.0),
+      )
+      .toColor();
+}
+
+/// 见 [sectionAccent]。
+const double _kSectionAccentSaturation = 0.85;

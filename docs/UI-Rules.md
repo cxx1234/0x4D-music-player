@@ -1180,3 +1180,15 @@
 - 原先是 `bodySmall` 的默认色 `onSurface`（16:1）—— 比歌手名还重，层级反过来：
   时间读数只是辅助信息，不该是整页最深的小字。
 - 只在播放页底部控制带有这个组件（迷你底栏没有进度条），改动不影响其它页面。
+
+## 27. 多碟专辑的碟标题（2026-12-13）
+
+- 文字走 ARB `albumDiscLabel`：en **`DISC {n}`**（保留全大写，Flutter 没有
+  text-transform，大写只能写进文案），zh **`光盘{n}`**。
+- 颜色用 `sectionAccent(scheme)`（`lib/app/theme.dart`）= `primary` 的 HSL 饱和度
+  降到 85%（色相、明度不动）—— 它比正文标题低一级，直接用 `primary` 太抢。
+- ⚠️ **不能再压低饱和度**：M3 的 `primary` 在浅色主题下对 `surface` 只有
+  4.77–4.92，压到 78% 时最差的 indigo 是 4.50，正好踩 WCAG AA 的线。
+  `test/theme_section_accent_test.dart` 遍历每个主题色守住 ≥ 4.5。
+- 字号仍是 `labelLarge` + w700 + 字距 1.2：全站唯一「大写 + 宽字距」的区块标题，
+  刻意与歌手页的中性 `titleMedium` 区分（那一个不是「碟」，而是「专辑 / 歌曲」分区）。
