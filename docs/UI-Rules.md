@@ -1172,3 +1172,11 @@
   `Align(widthFactor:)` + `Opacity` 收放）；只给文字加动画、底色瞬变会出现
   "文字跑到胶囊外面"。**不要换成 `AnimatedSize`** —— 它会连 3px 投影一起裁掉。
 - 回归测试：`test/seam_reveal_test.dart`（4 例：两端状态 + 中段严格互补 + 接缝单调推进）。
+
+## 26. 播放页的时间读数走 onSurfaceVariant（2026-12-13）
+
+- 进度条两端的当前时间 / 总时长（`player_progress_bar.dart`）用 `bodySmall` +
+  `onSurfaceVariant`，与歌手名同档。
+- 原先是 `bodySmall` 的默认色 `onSurface`（16:1）—— 比歌手名还重，层级反过来：
+  时间读数只是辅助信息，不该是整页最深的小字。
+- 只在播放页底部控制带有这个组件（迷你底栏没有进度条），改动不影响其它页面。

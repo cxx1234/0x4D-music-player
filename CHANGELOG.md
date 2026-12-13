@@ -54,6 +54,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   shadow, icon colour and label width all follow one 0→1 over 180ms, so the
   label is never wider than the pill it sits in. Before, the pill snapped to its
   new width on the same frame the panel started moving.
+- The seek times under the progress bar use `onSurfaceVariant` instead of the
+  body text colour. At 16:1 they were the darkest small text on the page —
+  darker than the artist name above them — which inverted the hierarchy.
 - Clicking the scrollbar track pages again. `IndexScrollbar` replaces the
   framework scrollbar, and with the drag-only gesture set a plain click did
   nothing at all — the "jump to the track position" branch only ran once a drag

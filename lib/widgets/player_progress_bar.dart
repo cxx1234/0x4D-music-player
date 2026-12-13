@@ -55,6 +55,11 @@ class _PlayerProgressBarState extends State<PlayerProgressBar> {
     return '$minutes:$seconds';
   }
 
+  /// 进度条两端的当前时间 / 总时长。
+  TextStyle? get _timeStyle => widget.theme.textTheme.bodySmall?.copyWith(
+    color: widget.theme.colorScheme.onSurfaceVariant,
+  );
+
   @override
   Widget build(BuildContext context) {
     final maxMs = _maxMs;
@@ -99,14 +104,10 @@ class _PlayerProgressBarState extends State<PlayerProgressBar> {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                _format(displayPosition),
-                style: widget.theme.textTheme.bodySmall,
-              ),
-              Text(
-                _format(widget.duration),
-                style: widget.theme.textTheme.bodySmall,
-              ),
+              // 时间读数是**功能性**信息：比歌手名（onSurfaceVariant）深会抢掉
+              // 标题的层级，比它淡又看不清，所以两者同档。
+              Text(_format(displayPosition), style: _timeStyle),
+              Text(_format(widget.duration), style: _timeStyle),
             ],
           ),
         ),
