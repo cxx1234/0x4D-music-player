@@ -891,18 +891,28 @@ class _PanelLayer extends StatelessWidget {
       child: TickerMode(enabled: visible, child: child),
       builder: (context, child) {
         final p = Curves.easeOutCubic.transform(progress.value.clamp(0.0, 1.0));
+        // 静止态走两条捷径，别让"被盖住"的那层每帧白白绘制：
+        // - 完全藏起来 → `Opacity(0)`（`RenderOpacity` 在 alpha 0 时直接返回；
+        //   ⚠️ 空的 `ClipRect` **不会**短路，子树照样被画一遍再裁掉）；
+        // - 完全铺满 → 不挂 `ClipRect`，省掉一次裁剪层。
+        final hidden = overlay ? p <= 0 : p >= 1;
+        final full = overlay ? p >= 1 : p <= 0;
         return IgnorePointer(
           ignoring: !visible,
-          child: ClipRect(
-            clipper: SeamRevealClipper(progress: p, overlay: overlay),
-            // 只有覆盖层跟着接缝漂：底层若也位移，被裁掉的那侧会先露出底片。
-            child: overlay && p < 1
-                ? Transform.translate(
-                    offset: Offset(drift * (1 - p), 0),
-                    child: child,
-                  )
-                : child,
-          ),
+          child: hidden
+              ? Opacity(opacity: 0, child: child)
+              : full
+              ? child
+              : ClipRect(
+                  clipper: SeamRevealClipper(progress: p, overlay: overlay),
+                  // 只有覆盖层跟着接缝漂：底层若也位移，被裁掉的那侧会先露出底片。
+                  child: overlay
+                      ? Transform.translate(
+                          offset: Offset(drift * (1 - p), 0),
+                          child: child,
+                        )
+                      : child,
+                ),
         );
       },
     );
