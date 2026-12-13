@@ -14,6 +14,7 @@ import '../../core/services/service_locator.dart';
 import '../../l10n/l10n.dart';
 import '../../widgets/blurred_cover_backdrop.dart';
 import '../../widgets/bottom_bar_reveal.dart';
+import '../../widgets/seam_reveal.dart';
 import '../../widgets/card_surface.dart';
 import '../../widgets/player_bar.dart';
 import '../../widgets/song_info_card.dart';
@@ -839,96 +840,71 @@ class _CollapseArrow extends StatelessWidget {
   }
 }
 
-class _FadeSlideTransition extends StatelessWidget {
-  /// 滑动方向：+1 向右（切到播放列表），-1 向左（切到歌词）。
-  final int direction;
-  final Animation<double> animation;
-  final Widget child;
-
-  const _FadeSlideTransition({
-    required this.direction,
-    required this.animation,
-    required this.child,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return FadeTransition(
-      opacity: animation,
-      child: SlideTransition(
-        position: Tween<Offset>(
-          begin: Offset(direction * 0.12, 0),
-          end: Offset.zero,
-        ).animate(animation),
-        child: child,
-      ),
-    );
-  }
-}
-
 /// 歌词 / 队列面板的一层：**隐藏时不销毁子树**。
 ///
 /// 为什么不用 `AnimatedSwitcher`：它在动画结束后会移除旧 child，State 一销毁，
 /// `flutter_lyric` 的 `LyricViewSession`（连同整篇 `LyricLayout`）就没了 —— 下次
 /// 切回歌词要重新 `TextPainter.layout()` 每一行（实测约 70ms）。
 ///
+/// **两块面板共用父级的同一个进度**（见 `_RightPanelState._reveal`），各自按同一条
+/// 接缝裁剪：一块被另一块"推走"，任何一帧都只有一块占着某片像素。不能用交叉淡入 ——
+/// 面板本身不铺底色（页面底片透上来），两层同时半透明时两套歌词会叠在一起。
+///
 /// 隐藏时三层保护：
-/// - `opacity == 0`：`RenderOpacity` 会跳过绘制，不产生重绘；
+/// - 裁剪区为空：`ClipRect` 一个零面积矩形，`Canvas` 直接跳过；
 /// - `TickerMode(false)`：停掉歌词的 float / transition ticker（包尊重它）；
 /// - `IgnorePointer`：不接收鼠标。
 class _PanelLayer extends StatelessWidget {
   const _PanelLayer({
     required this.visible,
-    required this.direction,
-    this.enterOnMount = false,
-    this.onHidden,
+    required this.progress,
+    required this.overlay,
     required this.child,
   });
 
-  /// 这一层是否在前台。
+  /// 这一层是否在前台（决定是否接鼠标、是否跑 ticker）。
+  ///
+  /// ⚠️ 不参与几何：接缝的分工只看 [overlay]，否则 0 → 1 与 1 → 0 会算成两套。
   final bool visible;
 
-  /// 进入方向：+1 从右滑入，-1 从左滑入。
-  final int direction;
+  /// 切换进度：0 = 歌词，1 = 队列（**两层拿的是同一个**）。
+  final Animation<double> progress;
 
-  /// 首次挂载时是否播放入场动画（按需挂载的队列层用）。
-  final bool enterOnMount;
-
-  /// 退场动画播完、且目标仍不可见时调用一次。
-  ///
-  /// 按需挂载的层（队列）用它决定何时真正卸载：切走的那一帧不能直接移除，
-  /// 否则就没有退场动画了。
-  final VoidCallback? onHidden;
+  /// true = 覆盖层（队列，从右侧推入）；false = 底层（歌词）。
+  final bool overlay;
 
   final Widget child;
 
-  static const Duration _duration = Duration(milliseconds: 250);
+  /// 单程时长。进入用 `easeOutCubic`、退出用它的反向，接缝在 250ms 内扫完。
+  static const Duration duration = Duration(milliseconds: 250);
+
+  /// 新面板跟着接缝一起走的横向偏移（逻辑像素）。
+  ///
+  /// 只在**新进来的那一层**加：旧面板若也位移，它被裁掉的那侧会先露出底片，闪一下。
+  static const double drift = 16;
 
   @override
   Widget build(BuildContext context) {
-    final target = visible ? 1.0 : 0.0;
-    return TweenAnimationBuilder<double>(
-      // 首次：常驻层直接到位（不闪），按需挂载的层从 0 开始。
-      tween: Tween<double>(begin: enterOnMount ? 0 : target, end: target),
-      duration: _duration,
-      curve: visible ? Curves.easeOutCubic : Curves.easeInCubic,
-      // ⚠️ `TickerMode` 只能包**被保活的子树**，不能包住驱动透明度的动画：
-      // 它会让子树里所有 Ticker 一起停，包括上面这个 TweenAnimationBuilder 自己
-      // —— 那样切走时透明度永远到不了 0，层会一直停在不透明状态（表现为
-      // 「歌词不隐藏、列表叠在上面」）。
-      onEnd: () {
-        // 只在「已切走、且退场动画播完」时通知；淡入结束不需要卸载。
-        if (!visible) onHidden?.call();
-      },
+    return AnimatedBuilder(
+      animation: progress,
+      // 子树透传：接缝移动不触发歌词 / 队列重建。
       child: TickerMode(enabled: visible, child: child),
-      builder: (context, value, child) => IgnorePointer(
-        ignoring: !visible,
-        child: _FadeSlideTransition(
-          direction: direction,
-          animation: AlwaysStoppedAnimation<double>(value),
-          child: child!,
-        ),
-      ),
+      builder: (context, child) {
+        final p = Curves.easeOutCubic.transform(progress.value.clamp(0.0, 1.0));
+        return IgnorePointer(
+          ignoring: !visible,
+          child: ClipRect(
+            clipper: SeamRevealClipper(progress: p, overlay: overlay),
+            // 只有覆盖层跟着接缝漂：底层若也位移，被裁掉的那侧会先露出底片。
+            child: overlay && p < 1
+                ? Transform.translate(
+                    offset: Offset(drift * (1 - p), 0),
+                    child: child,
+                  )
+                : child,
+          ),
+        );
+      },
     );
   }
 }
@@ -988,18 +964,44 @@ class _NarrowLyricsQueue extends StatefulWidget {
   State<_NarrowLyricsQueue> createState() => _NarrowLyricsQueueState();
 }
 
-class _NarrowLyricsQueueState extends State<_NarrowLyricsQueue> {
-  /// 队列层是否还挂在树上。切回歌词后要留到退场动画结束（250ms）再卸载，
-  /// 否则「队列 → 歌词」这一侧就没有退出动画。
+class _NarrowLyricsQueueState extends State<_NarrowLyricsQueue>
+    with SingleTickerProviderStateMixin {
+  /// 队列层是否还挂在树上。切回歌词后要留到接缝扫完（250ms）再卸载，
+  /// 否则「队列 → 歌词」这一侧就没有推走的过程。
   late bool _queueMounted = widget.tab == NarrowTab.queue;
+
+  /// 歌词 ↔ 队列的切换进度：0 = 歌词，1 = 队列。两层共用，见 [_PanelLayer]。
+  late final AnimationController _reveal = AnimationController(
+    vsync: this,
+    duration: _PanelLayer.duration,
+    value: _queueMounted ? 1 : 0,
+  )..addStatusListener(_onRevealStatus);
+
+  void _onRevealStatus(AnimationStatus status) {
+    if (status == AnimationStatus.dismissed &&
+        mounted &&
+        widget.tab != NarrowTab.queue) {
+      setState(() => _queueMounted = false);
+    }
+  }
 
   @override
   void didUpdateWidget(_NarrowLyricsQueue oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.tab == NarrowTab.queue && oldWidget.tab != NarrowTab.queue) {
+    if (widget.tab == oldWidget.tab) return;
+    if (widget.tab == NarrowTab.queue) {
       // didUpdateWidget 在 build 之前：直接改字段即可，无需 setState。
       _queueMounted = true;
+      _reveal.forward();
+    } else {
+      _reveal.reverse();
     }
+  }
+
+  @override
+  void dispose() {
+    _reveal.dispose();
+    super.dispose();
   }
 
   @override
@@ -1014,7 +1016,8 @@ class _NarrowLyricsQueueState extends State<_NarrowLyricsQueue> {
       children: [
         _PanelLayer(
           visible: !isQueue,
-          direction: -1,
+          progress: _reveal,
+          overlay: false,
           child: LyricsView(
             controller: widget.lyricsController,
             theme: widget.theme,
@@ -1031,13 +1034,8 @@ class _NarrowLyricsQueueState extends State<_NarrowLyricsQueue> {
         if (isQueue || _queueMounted)
           _PanelLayer(
             visible: isQueue,
-            enterOnMount: true,
-            direction: 1,
-            onHidden: () {
-              if (mounted && widget.tab != NarrowTab.queue) {
-                setState(() => _queueMounted = false);
-              }
-            },
+            progress: _reveal,
+            overlay: true,
             child: QueueView(
               viewModel: widget.viewModel,
               theme: widget.theme,
@@ -1129,16 +1127,41 @@ class _RightPanel extends StatefulWidget {
   State<_RightPanel> createState() => _RightPanelState();
 }
 
-class _RightPanelState extends State<_RightPanel> {
-  /// 队列层是否还挂在树上（退场动画期间保留，见 [onHidden]）。
+class _RightPanelState extends State<_RightPanel>
+    with SingleTickerProviderStateMixin {
+  /// 队列层是否还挂在树上（退场动画期间保留，播完才卸载）。
   late bool _queueMounted = widget.showQueue;
+
+  /// 歌词 ↔ 队列的切换进度：0 = 歌词，1 = 队列。两层共用，见 [_PanelLayer]。
+  late final AnimationController _reveal = AnimationController(
+    vsync: this,
+    duration: _PanelLayer.duration,
+    value: widget.showQueue ? 1 : 0,
+  )..addStatusListener(_onRevealStatus);
+
+  void _onRevealStatus(AnimationStatus status) {
+    if (status == AnimationStatus.dismissed && mounted && !widget.showQueue) {
+      setState(() => _queueMounted = false);
+    }
+  }
 
   @override
   void didUpdateWidget(_RightPanel oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.showQueue && !oldWidget.showQueue) {
+    if (widget.showQueue == oldWidget.showQueue) return;
+    if (widget.showQueue) {
+      // 必须在 build 之前挂上，否则这一帧队列层不在树上、接缝里没有内容。
       _queueMounted = true;
+      _reveal.forward();
+    } else {
+      _reveal.reverse();
     }
+  }
+
+  @override
+  void dispose() {
+    _reveal.dispose();
+    super.dispose();
   }
 
   @override
@@ -1152,7 +1175,8 @@ class _RightPanelState extends State<_RightPanel> {
             children: [
               _PanelLayer(
                 visible: !widget.showQueue,
-                direction: -1,
+                progress: _reveal,
+                overlay: false,
                 child: LyricsView(
                   controller: widget.lyricsController,
                   theme: widget.theme,
@@ -1168,13 +1192,8 @@ class _RightPanelState extends State<_RightPanel> {
               if (widget.showQueue || _queueMounted)
                 _PanelLayer(
                   visible: widget.showQueue,
-                  enterOnMount: true,
-                  direction: 1,
-                  onHidden: () {
-                    if (mounted && !widget.showQueue) {
-                      setState(() => _queueMounted = false);
-                    }
-                  },
+                  progress: _reveal,
+                  overlay: true,
                   child: QueueView(
                     viewModel: widget.viewModel,
                     theme: widget.theme,
@@ -1198,7 +1217,7 @@ class _AppBarTab extends StatelessWidget {
   final bool selected;
   final VoidCallback onTap;
 
-  /// 图标尺寸（播放列表因字形偏小用 22，其余 20）；不影响墨迹/命中区。
+  /// 图标尺寸；不影响墨迹高度与命中区。
   final double iconSize;
 
   /// 选中时把图标换成「关闭」、tooltip 变「关闭」（窄模式标签用，再点退出）。
@@ -1213,6 +1232,10 @@ class _AppBarTab extends StatelessWidget {
     this.closeWhenSelected = false,
   });
 
+  /// 展开 / 收起（选中态）的时长：比面板接缝（250ms）快一档 —— 胶囊是"控件先
+  /// 就位"，内容随后才推过来。
+  static const Duration _expandDuration = Duration(milliseconds: 180);
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -1222,54 +1245,86 @@ class _AppBarTab extends StatelessWidget {
     final displayIcon = closeWhenSelected && selected ? Icons.close : icon;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 4),
-      // 不描边；投影只给选中态 —— 未选中保持轻，两个胶囊不会都浮在底片上。
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: selected ? scheme.primaryContainer : null,
-          borderRadius: radius,
-          boxShadow: selected ? bottomDropShadow(scheme) : null,
-        ),
-        child: Material(
-          type: MaterialType.transparency,
-          child: InkWell(
-            borderRadius: radius,
-            onTap: onTap,
-            child: Tooltip(
-              message: closeWhenSelected && selected
-                  ? context.l10n.commonClose
-                  : label,
-              child: SizedBox(
-                // 固定墨迹高度（不随图标尺寸变化）。
-                height: 36,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        displayIcon,
-                        size: iconSize,
-                        color: selected
-                            ? theme.colorScheme.onPrimaryContainer
-                            : theme.colorScheme.onSurfaceVariant,
-                      ),
-                      if (selected) ...[
-                        const SizedBox(width: 6),
-                        Text(
-                          label,
-                          style: theme.textTheme.labelLarge?.copyWith(
-                            color: theme.colorScheme.onPrimaryContainer,
-                            fontWeight: FontWeight.w600,
+      // 选中态的所有变化（底色、投影、图标色、文字宽度）都由同一个 0→1 驱动：
+      // 只给文字加动画、底色却瞬变的话，展开过程中会看到"文字跑到胶囊外面"。
+      child: TweenAnimationBuilder<double>(
+        tween: Tween<double>(end: selected ? 1 : 0),
+        duration: _expandDuration,
+        curve: Curves.easeOutCubic,
+        builder: (context, t, _) {
+          return DecoratedBox(
+            // 不描边；投影只给选中态 —— 未选中保持轻，两个胶囊不会都浮在底片上。
+            decoration: BoxDecoration(
+              color: Color.lerp(Colors.transparent, scheme.primaryContainer, t),
+              borderRadius: radius,
+              boxShadow: t <= 0
+                  ? null
+                  : [
+                      for (final shadow in bottomDropShadow(scheme))
+                        shadow.copyWith(
+                          color: shadow.color.withValues(
+                            alpha: shadow.color.a * t,
                           ),
                         ),
-                      ],
                     ],
+            ),
+            child: Material(
+              type: MaterialType.transparency,
+              child: InkWell(
+                borderRadius: radius,
+                onTap: onTap,
+                child: Tooltip(
+                  message: closeWhenSelected && selected
+                      ? context.l10n.commonClose
+                      : label,
+                  child: SizedBox(
+                    // 固定墨迹高度（不随图标尺寸变化）。
+                    height: 36,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            displayIcon,
+                            size: iconSize,
+                            color: Color.lerp(
+                              scheme.onSurfaceVariant,
+                              scheme.onPrimaryContainer,
+                              t,
+                            ),
+                          ),
+                          // 标签靠"宽度因子 + 透明度"收放：胶囊底色由外层
+                          // DecoratedBox 跟随行宽，所以宽度动画天然带着底色走，
+                          // 不需要 AnimatedSize（它会把 3px 投影一起裁掉）。
+                          ClipRect(
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              widthFactor: t,
+                              child: Opacity(
+                                opacity: t,
+                                child: Padding(
+                                  padding: const EdgeInsets.only(left: 6),
+                                  child: Text(
+                                    label,
+                                    style: theme.textTheme.labelLarge?.copyWith(
+                                      color: scheme.onPrimaryContainer,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
               ),
             ),
-          ),
-        ),
+          );
+        },
       ),
     );
   }

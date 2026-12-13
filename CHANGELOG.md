@@ -43,6 +43,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   reads sharper on the larger artwork.
 
 ### Fixed
+- Switching the player's right panel (lyrics ↔ queue) no longer shows both panels
+  at once. They were cross-faded while each also slid 12% in the opposite
+  direction, and since neither panel paints a background (the blurred cover shows
+  through), for about 120ms two sets of lyrics were stacked on top of each other
+  and moving apart. Both layers now share one animation controller and are cut by
+  the same vertical seam, so every pixel belongs to exactly one panel; the
+  incoming panel drifts 16pt with the seam while the outgoing one stays put.
+- The lyrics / queue pills in the player's top bar now animate: background,
+  shadow, icon colour and label width all follow one 0→1 over 180ms, so the
+  label is never wider than the pill it sits in. Before, the pill snapped to its
+  new width on the same frame the panel started moving.
 - Clicking the scrollbar track pages again. `IndexScrollbar` replaces the
   framework scrollbar, and with the drag-only gesture set a plain click did
   nothing at all — the "jump to the track position" branch only ran once a drag
