@@ -136,14 +136,11 @@ class _ProgressMirrorState extends State<_ProgressMirror> {
   void initState() {
     super.initState();
     widget.animation.addListener(_sync);
-    // 路由在 push 过程中挂载（正处在 build 期间），此刻直接写 notifier 会触发
-    // 「build 期间 setState」—— 同步动作排到帧后。
-    final current = widget.animation.value;
-    if (current != widget.target.value) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) widget.target.value = current;
-      });
-    }
+    // 不在 initState 里快照 animation.value：路由首帧是 offstage 构建，
+    // ModalRoute.animation 此时指向 kAlwaysCompleteAnimation（值 1.0）。
+    // 把这个"占位值"写进 target 会让 _RevealGate 在第一帧就判定进度已过 0.55、
+    // 提前挂载右栏（歌词/队列）。真实进度由 controller 的首个 tick 经 _sync 同步
+    // （起点恒为 0，见 _DeferredStartRoute.didPush）。
   }
 
   @override

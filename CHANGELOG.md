@@ -105,6 +105,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   instead of hugging the card with a large gap underneath. It is laid out in a
   `SliverFillRemaining` and centered, so it matches the empty states on the
   library, favorites and playlist detail pages.
+- Opening the now-playing page no longer mounts the lyrics/queue panel on the
+  reveal animation's first frame. A route's first frame is built offstage, where
+  `ModalRoute.animation` points at `kAlwaysCompleteAnimation` (value 1.0); the
+  reveal progress mirror snapshotted that placeholder in `initState` and wrote
+  it to the shared progress notifier, so `_RevealGate` saw progress >= 0.55
+  before the animation had even ticked and mounted the panel immediately. The
+  0.55 threshold was there to keep the panel's layout and paint out of the first
+  half of the reveal, and the panel stayed mounted throughout the animation
+  instead — several dropped frames every time the page opened. The mirror now
+  only follows the controller's ticks. In a probe run on Skia this cut slow
+  frames in the reveal from 8–9 of ~20 to 5 of 24.
 
 ## [0.5.11] - 2026-12-06
 
